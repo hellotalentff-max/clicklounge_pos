@@ -6259,7 +6259,7 @@ var _lateFeeRemoved = {};
 function isCommissionLine(i){ return !isLateFeeLine(i) && (i.isAddon || /frame|print|8R|A4/i.test(i.name)); }
 // These are shared: 25% the seller, 50% the one who does the work, 25% the team fund.
 // Split items (Sold by + Done by): keep in sync with TimeCommand incIsSplit_
-function isSplitLine(i){ return /^(photographer|photo edit \(5\)|acrylic frame w\/ gold studs \(8x24\)|(disc(ounted)? )?frame)$|double glass|\b[58]r\b.*frame|frame.*\b[58]r\b/i.test(String(i.name).trim()); }
+function isSplitLine(i){ return /^(photographer|photo edit( \(5\))?|acrylic frame w\/ gold studs \(8x24\)|(disc(ounted)? )?frame)$|double glass|\b[58]r\b.*frame|frame.*\b[58]r\b/i.test(String(i.name).trim()); }
 var CLIENT_ASKED = '__client__';
 
 // ── Late arrivals ──
