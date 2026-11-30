@@ -2657,8 +2657,8 @@ const SVC_DEFAULTS = {
   ss:[{n:'Pose with Serra',p:1200},{n:'Snapshot Selfie',p:500},{n:'Tribe Time',p:800},{n:'Crowd Cam',p:1000},{n:'Crew Captures',p:1200},{n:'Frenzy Snaps',p:700},{n:'Party Clicks',p:1000},{n:'Click Captures',p:1500}],
   ph:[{n:'Styleshots S',p:1500},{n:'Styleshots L',p:2000},{n:'Fambam',p:1700},{n:'Famvibes',p:2200},{n:'Onederful',p:1500},{n:'Twogether',p:2000},{n:'Big Kid',p:2000},{n:'All Star',p:2500},{n:'Cap & Gown',p:700},{n:'Grad-u-click',p:1200},{n:'VIP Grad Glam',p:2500}],
   ot:[{n:'ID Pic',p:250},{n:'Frame',p:1500},{n:'Disc Frame',p:900},{n:'4R Print',p:50},{n:'8R/A4',p:200},{n:'Styleshots Promo',p:3000},{n:'Couple Styleshots',p:4000},{n:'PopReveal',p:2500},{n:'MamaLove',p:2000},{n:'Glowing Mom',p:5500},{n:'Moments Fam',p:3000},{n:'Generations',p:4000}],
-  as:[{n:'5 mins',p:100},{n:'4R Print',p:50},{n:'Pax',p:100},{n:'Frame',p:1500},{n:'HMU',p:2000},{n:'Digital Copy',p:200},{n:'Pet',p:100},{n:'Set Design',p:700},{n:'Balloon',p:75},{n:'Theme Set Up',p:2000},{n:'Photographer',p:850},{n:'8x24 Print',p:350},{n:'Acrylic Frame w/ Gold Studs (8x24)',p:1000},{n:'Prestige Backdrop',p:300},{n:'Photo Edit (5)',p:1000}],
-  ap:[{n:'5 mins',p:200},{n:'Pax',p:200},{n:'Photo Edit',p:300},{n:'Rush Edit',p:500},{n:'Photo Edit (5)',p:1000},{n:'8x24 Print',p:350},{n:'Acrylic Frame w/ Gold Studs (8x24)',p:1000},{n:'Prestige Backdrop',p:300}]
+  as:[{n:'5 mins',p:100},{n:'4R Print',p:50},{n:'Pax',p:100},{n:'Double Glass Frame (8R)',p:1500},{n:'HMU',p:2000},{n:'Digital Copy',p:200},{n:'Pet',p:100},{n:'Set Design',p:700},{n:'Balloon',p:75},{n:'Theme Set Up',p:2000},{n:'Photographer',p:850},{n:'8x24 Print',p:350},{n:'Acrylic Frame w/ Gold Studs (8x24)',p:1000},{n:'5R Frame',p:800},{n:'Prestige Backdrop',p:300},{n:'Photo Edit (5)',p:1000}],
+  ap:[{n:'5 mins',p:200},{n:'Pax',p:200},{n:'Photo Edit',p:300},{n:'Rush Edit',p:500},{n:'Photo Edit (5)',p:1000},{n:'8x24 Print',p:350},{n:'Acrylic Frame w/ Gold Studs (8x24)',p:1000},{n:'Prestige Backdrop',p:300},{n:'Double Glass Frame (8R)',p:1500},{n:'5R Frame',p:800}]
 };
 function loadSVC(){ try{ const s=localStorage.getItem('cl_svc'); return s?JSON.parse(s):JSON.parse(JSON.stringify(SVC_DEFAULTS)); }catch(e){ return JSON.parse(JSON.stringify(SVC_DEFAULTS)); } }
 function saveSVC(svc){ try{ localStorage.setItem('cl_svc',JSON.stringify(svc)); }catch(e){} }
@@ -2685,6 +2685,15 @@ let SVC = loadSVC();
   set('ap','Rush Edit',500);
   set('as','Acrylic Frame w/ Gold Studs (8x24)',1000); set('ap','Acrylic Frame w/ Gold Studs (8x24)',1000);
   saveSVC(SVC); try{ localStorage.setItem('cl_svc_v2','2026-11'); }catch(e){}
+})();
+// Nov 2026: Double Glass Frame (8R) ₱1,500 and 5R Frame ₱800 as add-ons (split commission items)
+(function(){
+  try{ if(localStorage.getItem('cl_svc_v4')==='2026-11') return; }catch(e){ return; }
+  const add=(cat,n,p)=>{ if(SVC[cat] && !SVC[cat].some(i=>i.n===n)) SVC[cat].push({n,p}); };
+  if(SVC.as){ const f=SVC.as.find(i=>i.n==='Frame'); if(f) f.n='Double Glass Frame (8R)'; }
+  add('as','Double Glass Frame (8R)',1500); add('as','5R Frame',800);
+  add('ap','Double Glass Frame (8R)',1500); add('ap','5R Frame',800);
+  saveSVC(SVC); try{ localStorage.setItem('cl_svc_v4','2026-11'); }catch(e){}
 })();
 const SVC_LABELS = { ss:'Self Shoot', ph:'Photographer', ot:'Others', as:'Add-ons — Self Shoot', ap:'Add-ons — Photographer' };
 
@@ -6249,7 +6258,8 @@ var _lateFeeRemoved = {};
 // "Client asked" means the client requested it, so no commission. Digital copies count like any add-on.
 function isCommissionLine(i){ return !isLateFeeLine(i) && (i.isAddon || /frame|print|8R|A4/i.test(i.name)); }
 // These are shared: 25% the seller, 50% the one who does the work, 25% the team fund.
-function isSplitLine(i){ return /^(photographer|photo edit \(5\)|acrylic frame w\/ gold studs \(8x24\))$/i.test(String(i.name).trim()); }
+// Split items (Sold by + Done by): keep in sync with TimeCommand incIsSplit_
+function isSplitLine(i){ return /^(photographer|photo edit \(5\)|acrylic frame w\/ gold studs \(8x24\)|(disc(ounted)? )?frame)$|double glass|\b[58]r\b.*frame|frame.*\b[58]r\b/i.test(String(i.name).trim()); }
 var CLIENT_ASKED = '__client__';
 
 // ── Late arrivals ──
