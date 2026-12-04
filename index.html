@@ -3056,22 +3056,33 @@ async function migrateRegTimes(){
 // ================================================================
 //  GIFTS PAGE
 // ================================================================
+function giftIsJoy(g){ return String(g.prize||g.reward||'').indexOf('12D JOY GIFT CARD')===0; }   // these live on the 12D Joy tab
+function giftRedeemed(g){ return g.redeemed==='Yes'||g.redeemed===true; }
+function giftName(g){ return g.clientName||g.name||g.fbName||''; }
 function renderGiftsPage(){
-  var el = document.getElementById('gifts-list');
+  var el = document.getElementById('gift-page-list');
   if(!el) return;
-  var gifts = (DB.gifts||[]).filter(function(g){ return String(g.prize||g.reward||'').indexOf('12D JOY GIFT CARD')!==0; }).slice().sort(function(a,b){ return String(b.date||'').localeCompare(String(a.date||'')); });
-  if(!gifts.length){ el.innerHTML='<div class="tm">No gifts recorded yet.</div>'; return; }
+  var all = (DB.gifts||[]).filter(function(g){ return !giftIsJoy(g); });
+  var st = document.getElementById('gift-stats');
+  if(st){ var red = all.filter(giftRedeemed).length; st.textContent = all.length+' gifts · '+red+' claimed · '+(all.length-red)+' unclaimed'; }
+  var q = ((document.getElementById('gift-list-search')||{}).value||'').trim().toLowerCase();
+  var f = (document.getElementById('gift-list-filter')||{}).value||'all';
+  var gifts = all.filter(function(g){
+    if(f==='claimed' && !giftRedeemed(g)) return false;
+    if(f==='unclaimed' && giftRedeemed(g)) return false;
+    return !q || (giftName(g)+' '+(g.email||'')+' '+(g.code||'')+' '+(g.prize||'')).toLowerCase().indexOf(q)>-1;
+  }).sort(function(a,b){ return String(b.date||'').localeCompare(String(a.date||'')); });
+  if(!gifts.length){ el.innerHTML='<div class="tm">'+(all.length?'No gifts match.':'No gifts recorded yet.')+'</div>'; return; }
   var rows = '';
   gifts.forEach(function(g,i){
-    var isRed = g.redeemed==='Yes'||g.redeemed===true;
-    var bg = i%2===0?'var(--white)':'var(--light)';
-    rows += '<tr style="background:'+bg+';">'+
-      '<td style="font-size:11px;white-space:nowrap;">'+String(g.date||'').slice(0,10)+'</td>'+
-      '<td style="font-weight:500;">'+escHtml(g.clientName||g.fbName||'—')+'</td>'+
+    var isRed = giftRedeemed(g);
+    rows += '<tr style="background:'+(i%2===0?'var(--white)':'var(--light)')+';">'+
+      '<td style="font-size:11px;white-space:nowrap;">'+escHtml(String(g.date||'').slice(0,10))+'</td>'+
+      '<td style="font-weight:500;">'+escHtml(giftName(g)||'—')+'</td>'+
       '<td>'+escHtml(g.prize||g.reward||'—')+'</td>'+
       '<td style="font-family:monospace;font-size:11px;">'+escHtml(g.code||'—')+'</td>'+
-      '<td>'+(isRed?'<span style="color:var(--success);font-weight:600;">&#10003; Redeemed</span>':'<span style="color:var(--gold);">Pending</span>')+'</td>'+
-      '<td>'+((!isRed)?'<button class="btn btn-sm btn-teal" data-gid="'+g.id+'" onclick="redeemGift(this.dataset.gid)">Redeem</button>':'')+'</td>'+
+      '<td>'+(isRed?'<span style="color:var(--success);font-weight:600;">&#10003; Claimed '+escHtml(String(g.redeemedDate||g.redeemedAt||'').slice(0,10))+'</span>':'<span style="color:var(--gold);">Unclaimed</span>')+'</td>'+
+      '<td>'+(!isRed?'<button class="btn btn-sm btn-teal" data-gid="'+escHtml(g.id)+'" onclick="redeemGift(this.dataset.gid)">Mark Claimed</button>':'')+'</td>'+
     '</tr>';
   });
   el.innerHTML = '<div style="overflow-x:auto;"><table><thead><tr>'+
@@ -3079,17 +3090,34 @@ function renderGiftsPage(){
   '</tr></thead><tbody>'+rows+'</tbody></table></div>';
 }
 
-async function redeemGift(id){
-  const g = (DB.gifts||[]).find(x=>x.id===id);
-  if(!g){ notify('Gift not found','error'); return; }
-  g.redeemed = 'Yes';
-  g.redeemedAt = todayStr();
-  saveLocal();
-  push('saveGift', g);
-  renderGiftsPage();
-  notify('Gift redeemed ✓','success');
+function verifyGiftPage(){
+  var inp = document.getElementById('gift-code-input'), out = document.getElementById('gift-verify-result');
+  var code = (inp.value||'').trim().toUpperCase().replace(/[^A-Z0-9]/g,'');
+  if(!code){ out.innerHTML=''; return; }
+  var g = (DB.gifts||[]).find(function(x){ return String(x.code||'').toUpperCase().replace(/[^A-Z0-9]/g,'')===code; });
+  if(!g){ out.innerHTML='<div style="color:var(--danger);font-weight:600;">&#10007; No gift found with code '+escHtml(code)+'. Press ↻ Refresh if it was won just now.</div>'; return; }
+  if(giftIsJoy(g)){ out.innerHTML='<div style="color:var(--gold);font-weight:600;">This is a 12 Days of Joy gift card. Check and redeem it on the <a href="#" onclick="showPage(\'joy\');return false;">12D Joy</a> tab.</div>'; return; }
+  var head = '<div style="font-weight:700;font-size:15px;">'+escHtml(g.prize||g.reward||'Gift')+'</div>'+
+    '<div class="tm" style="margin:4px 0 10px;">'+escHtml(giftName(g)||'—')+(g.email?' · '+escHtml(g.email):'')+' · won '+escHtml(String(g.date||'').slice(0,10))+' · code '+escHtml(g.code||'')+'</div>';
+  if(giftRedeemed(g)){ out.innerHTML='<div style="background:#fff4e5;border-radius:10px;padding:12px;">'+head+'<b style="color:var(--danger);">Already claimed'+(g.redeemedDate||g.redeemedAt?' on '+escHtml(String(g.redeemedDate||g.redeemedAt).slice(0,10)):'')+'.</b> Do not give it again.</div>'; return; }
+  out.innerHTML='<div style="background:#eef7f2;border-radius:10px;padding:12px;">'+head+'<b style="color:var(--success);">&#10003; Valid and unclaimed.</b><br>'+
+    '<button class="btn btn-teal btn-sm" style="margin-top:10px;" data-gid="'+escHtml(g.id)+'" onclick="redeemGift(this.dataset.gid)">Mark as Claimed</button></div>';
 }
 
+async function redeemGift(id){
+  const g = (DB.gifts||[]).find(x=>String(x.id)===String(id));
+  if(!g){ notify('Gift not found','error'); return; }
+  if(giftRedeemed(g)){ notify('Already claimed','info'); return; }
+  if(!confirm('Mark this gift as claimed?\n'+(g.prize||'')+' · '+giftName(g))) return;
+  g.redeemed = 'Yes';
+  g.redeemedDate = todayStr(); g.redeemedAt = g.redeemedDate;
+  saveLocal();
+  push('saveGift', { id:g.id, code:g.code, redeemed:'Yes', redeemedDate:g.redeemedDate });
+  logActivity('Gift claimed', ((typeof CURR_USER!=='undefined'&&CURR_USER)||'Staff')+' marked '+(g.code||g.id)+' claimed', 'info');
+  renderGiftsPage();
+  var inp=document.getElementById('gift-code-input'); if(inp&&inp.value) verifyGiftPage();
+  notify('Gift claimed ✓','success');
+}
 
 // ================================================================
 //  12D JOY GIFT CARDS (12 Days of Joy, Dec 2026)
@@ -4912,7 +4940,7 @@ function showPage(pg){
     pipeline:     renderPipeline,
     transactions: ()=>{ if(hasUrl()&&(!DB.transactions||!DB.transactions.length)){ syncAll().then(()=>{ renderTxns(); showTxTab('inv'); }); } else { renderTxns(); showTxTab('inv'); } },
     expenses:     renderExpensesPage,
-    gifts:        ()=>{ syncAll().then(renderGiftsPage); },
+    gifts:        ()=>{ renderGiftsPage(); if(hasUrl()) syncAll().then(renderGiftsPage).catch(function(){}); },
     joy:          ()=>{ joyRender(); if(hasUrl()) syncAll().then(joyRender).catch(function(){}); },
     fund:         renderFundTransfersPage,
     eod:          renderEOD,
@@ -8186,7 +8214,7 @@ function openClientProfile(nameJson){
   const acks  = (DB.acknowledgements||[]).filter(a=>a.fbName===name);
   const fbks  = (DB.feedback||[]).filter(f=>f.fbName===name||f.clientName===name);
   const tasks = (DB.tasks||[]).filter(t=>t.client===name);
-  const clientGifts = (DB.gifts||[]).filter(g=>g.clientName===name||g.fbName===name);
+  const clientGifts = (DB.gifts||[]).filter(g=>g.clientName===name||g.fbName===name||g.name===name);
   const referrals   = (DB.clients||[]).filter(cl=>cl.referredBy===name);
   const totalSpent  = txns.reduce((s,t)=>s+(+t.total||0),0);
   const avgSpent    = txns.length ? Math.round(totalSpent/txns.length) : 0;
