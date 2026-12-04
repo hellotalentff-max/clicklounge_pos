@@ -896,6 +896,7 @@ tr:hover td { background:var(--light); }
     <button onclick="showPage('expenses')" data-page="expenses"><span class="ni">💸</span>Expenses</button>
     <button onclick="showPage('fund')" data-page="fund"><span class="ni">🔄</span>Fund Transfers</button>
     <button onclick="showPage('gifts')" data-page="gifts"><span class="ni">🎁</span>Gifts</button>
+    <button onclick="showPage('joy')" data-page="joy"><span class="ni">🎄</span>12D Joy</button>
     <button onclick="showPage('eod')" data-page="eod"><span class="ni">◑</span>End of Shift</button>
     <button onclick="showPage('reports')" data-page="reports" class="admin-only"><span class="ni">📊</span>Monthly Reports</button>
     <button onclick="showPage('packages')" data-page="packages" class="admin-only"><span class="ni">☑</span>Packages</button>
@@ -1653,6 +1654,52 @@ tr:hover td { background:var(--light); }
       </select>
     </div>
     <div id="gift-page-list"></div>
+  </div>
+</div>
+
+<!-- 12D JOY — 12 Days of Joy gift cards (Dec 2026). Codes live in the Gifts sheet (saveGift), Prize starts with "12D JOY GIFT CARD". -->
+<div id="page-joy" class="page">
+  <div class="ph">
+    <div><h2>🎄 12D Joy Gift Cards</h2><p>12 Days of Joy · ₱2,000 gift card sold for ₱1,700 · valid until Mar 31, 2027</p></div>
+    <button class="btn btn-outline btn-sm" onclick="syncAll().then(joyRender)">↻ Refresh</button>
+  </div>
+  <div id="joy-stats" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:16px;"></div>
+
+  <div class="card" style="border-color:rgba(200,49,43,0.35);margin-bottom:16px;">
+    <div class="ct">Redeem a Gift Card</div>
+    <p class="tm" style="margin-bottom:12px;line-height:1.7;">Ask the client for their code. If it's valid, take ₱2,000 off their invoice, write the code in the invoice notes, then press Redeem.</p>
+    <div style="display:flex;gap:10px;margin-bottom:12px;flex-wrap:wrap;">
+      <input type="text" id="joy-code-input" class="sinput" style="flex:1;min-width:160px;font-size:18px;font-weight:700;letter-spacing:3px;text-align:center;text-transform:uppercase;" placeholder="JOY-XXXXX"
+        oninput="this.value=this.value.toUpperCase().replace(/[^A-Z0-9-]/g,'')" onkeydown="if(event.key==='Enter') joyCheck()">
+      <button class="btn btn-gold" style="padding:10px 24px;font-size:14px;" onclick="joyCheck()">Check Code</button>
+    </div>
+    <div id="joy-check-result"></div>
+  </div>
+
+  <div class="card" style="margin-bottom:16px;">
+    <div class="ct">Issue a Gift Card</div>
+    <p class="tm" style="margin-bottom:12px;line-height:1.7;">Only after the payment is received (Day 5 sales: Dec 10 via Messenger). The code is saved to the Gifts sheet and a message is ready to copy to the buyer.</p>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;">
+      <label class="tm">Buyer name *<input id="joy-buyer" class="sinput" style="width:100%;margin-top:4px;" placeholder="Facebook name"></label>
+      <label class="tm">Buyer email<input id="joy-email" class="sinput" type="email" style="width:100%;margin-top:4px;" placeholder="optional"></label>
+      <label class="tm">Gift for (recipient)<input id="joy-for" class="sinput" style="width:100%;margin-top:4px;" placeholder="optional"></label>
+      <label class="tm">Paid via *<select id="joy-mop" class="sinput" style="width:100%;margin-top:4px;"><option>GCash</option><option>BPI</option><option>Cash</option><option>Card</option></select></label>
+      <label class="tm">Amount paid (₱) *<input id="joy-paid" class="sinput" type="number" min="0" step="1" value="1700" style="width:100%;margin-top:4px;"></label>
+      <label class="tm">Payment reference<input id="joy-ref" class="sinput" style="width:100%;margin-top:4px;" placeholder="GCash ref no. (optional)"></label>
+    </div>
+    <button class="btn btn-gold" style="margin-top:12px;" onclick="joyIssue()">Create Gift Card Code</button>
+    <div id="joy-issue-result" style="margin-top:12px;"></div>
+  </div>
+
+  <div class="card">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+      <div class="ct" style="margin:0;">All 12D Joy Gift Cards</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <input type="text" id="joy-search" class="sinput" placeholder="Search name or code…" oninput="joyRender()">
+        <select id="joy-filter" class="sinput" onchange="joyRender()"><option value="all">All</option><option value="open">Not redeemed</option><option value="used">Redeemed</option></select>
+      </div>
+    </div>
+    <div id="joy-list"></div>
   </div>
 </div>
 
@@ -3012,7 +3059,7 @@ async function migrateRegTimes(){
 function renderGiftsPage(){
   var el = document.getElementById('gifts-list');
   if(!el) return;
-  var gifts = (DB.gifts||[]).slice().sort(function(a,b){ return String(b.date||'').localeCompare(String(a.date||'')); });
+  var gifts = (DB.gifts||[]).filter(function(g){ return String(g.prize||g.reward||'').indexOf('12D JOY GIFT CARD')!==0; }).slice().sort(function(a,b){ return String(b.date||'').localeCompare(String(a.date||'')); });
   if(!gifts.length){ el.innerHTML='<div class="tm">No gifts recorded yet.</div>'; return; }
   var rows = '';
   gifts.forEach(function(g,i){
@@ -3041,6 +3088,97 @@ async function redeemGift(id){
   push('saveGift', g);
   renderGiftsPage();
   notify('Gift redeemed ✓','success');
+}
+
+
+// ================================================================
+//  12D JOY GIFT CARDS (12 Days of Joy, Dec 2026)
+//  Stored in the Gifts sheet through saveGift (columns ID, Date, Name, Email, Prize, Code, Redeemed, Redeemed Date).
+//  The Prize text carries the details; saveGift only updates Redeemed / Redeemed Date on existing rows.
+// ================================================================
+var JOY_TAG = '12D JOY GIFT CARD', JOY_VALUE = 2000, JOY_EXPIRES = '2027-03-31';
+function joyCards(){ return (DB.gifts||[]).filter(function(g){ return String(g.prize||g.reward||'').indexOf(JOY_TAG)===0; }); }
+function joyUsed(g){ return g.redeemed==='Yes'||g.redeemed===true; }
+function joyPaid(g){ var m=/paid ₱([\d,]+)/.exec(String(g.prize||'')); return m?+m[1].replace(/,/g,''):0; }
+function joyField(g,k){ var m=new RegExp(k+' ([^·]+)').exec(String(g.prize||'')); return m?m[1].trim():''; }
+function joyNewCode(){
+  var A='ABCDEFGHJKMNPQRSTUVWXYZ23456789', have={}, c;
+  (DB.gifts||[]).forEach(function(g){ have[String(g.code||'').toUpperCase()]=1; });
+  do { c='JOY-'; var r=new Uint32Array(5); crypto.getRandomValues(r); for(var i=0;i<5;i++) c+=A[r[i]%A.length]; } while(have[c]);
+  return c;
+}
+function joyRender(){
+  var cards=joyCards(), used=cards.filter(joyUsed), paid=cards.reduce(function(t,g){return t+joyPaid(g);},0);
+  var st=document.getElementById('joy-stats');
+  if(st) st.innerHTML=[['Sold',cards.length],['Collected','₱'+fmt(paid)],['Redeemed',used.length],['Still to use','₱'+fmt((cards.length-used.length)*JOY_VALUE)]].map(function(x){
+    return '<div class="card" style="margin:0;padding:12px 14px;"><div class="tm" style="text-transform:uppercase;letter-spacing:1px;font-size:10px;">'+x[0]+'</div><div style="font-size:20px;font-weight:700;color:var(--slate);">'+x[1]+'</div></div>'; }).join('');
+  var el=document.getElementById('joy-list'); if(!el) return;
+  var q=(document.getElementById('joy-search').value||'').toLowerCase(), f=document.getElementById('joy-filter').value;
+  var list=cards.filter(function(g){
+    if(f==='open'&&joyUsed(g)) return false; if(f==='used'&&!joyUsed(g)) return false;
+    return !q||(String(g.clientName||g.name||'')+' '+g.code+' '+g.prize).toLowerCase().indexOf(q)>-1;
+  }).sort(function(a,b){ return String(b.date||'').localeCompare(String(a.date||'')); });
+  if(!list.length){ el.innerHTML='<div class="tm">'+(cards.length?'No gift cards match.':'No 12D Joy gift cards yet.')+'</div>'; return; }
+  el.innerHTML='<div style="overflow-x:auto;"><table><thead><tr><th>Sold</th><th>Buyer</th><th>For</th><th>Code</th><th>Paid</th><th>Status</th><th></th></tr></thead><tbody>'+
+    list.map(function(g,i){
+      var u=joyUsed(g);
+      return '<tr style="background:'+(i%2?'var(--light)':'var(--white)')+';"><td style="font-size:11px;white-space:nowrap;">'+escHtml(String(g.date||'').slice(0,10))+'</td>'+
+        '<td style="font-weight:500;">'+escHtml(g.clientName||g.name||'—')+'</td><td>'+escHtml(joyField(g,'for')||'—')+'</td>'+
+        '<td style="font-family:monospace;font-weight:700;">'+escHtml(g.code||'—')+'</td>'+
+        '<td style="white-space:nowrap;">₱'+fmt(joyPaid(g))+' <span class="tm">'+escHtml(joyField(g,'via'))+'</span></td>'+
+        '<td>'+(u?'<span style="color:var(--success);font-weight:600;">✓ Redeemed '+escHtml(String(g.redeemedDate||g.redeemedAt||'').slice(0,10))+'</span>':'<span style="color:var(--gold);">Not used</span>')+'</td>'+
+        '<td style="white-space:nowrap;"><button class="btn btn-sm btn-outline" data-code="'+escHtml(g.code)+'" onclick="joyCopy(this.dataset.code)">Copy message</button></td></tr>';
+    }).join('')+'</tbody></table></div>';
+}
+function joyMessage(g){
+  var forWho=joyField(g,'for');
+  return 'Thank you for your 12 Days of Joy gift card! 🎁\n\n'+
+    'Gift card code: '+g.code+'\nValue: ₱2,000 off any ClickLounge Studio package'+(forWho?'\nFor: '+forWho:'')+'\nValid until: March 31, 2027\n\n'+
+    'To use it: book your session at https://clickloungestudio.com and show or send this code when you pay at the studio. One code per booking.';
+}
+function joyCopy(code){
+  var g=joyCards().find(function(x){ return x.code===code; }); if(!g) return;
+  var t=joyMessage(g);
+  (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(function(){ notify('Message copied — paste it in Messenger','success'); })
+    .catch(function(){ window.prompt('Copy this message:', t); });
+}
+function joyIssue(){
+  var v=function(id){ return (document.getElementById(id).value||'').trim(); };
+  var buyer=v('joy-buyer'), paid=+v('joy-paid'), mop=v('joy-mop');
+  if(!buyer){ notify('Enter the buyer\'s name','error'); return; }
+  if(!(paid>0)){ notify('Enter the amount paid','error'); return; }
+  var code=joyNewCode(), by=(typeof CURR_USER!=='undefined'&&CURR_USER)?CURR_USER:'Staff';
+  var prize=JOY_TAG+' · ₱2,000 credit · paid ₱'+fmt(paid)+' · via '+mop+(v('joy-ref')?' ref '+v('joy-ref'):'')+(v('joy-for')?' · for '+v('joy-for'):'')+' · valid to '+JOY_EXPIRES+' · sold by '+by;
+  var g={ id:'JOY-'+Date.now().toString().slice(-8), date:todayStr(), clientName:buyer, email:v('joy-email'), prize:prize, code:code, redeemed:'No', redeemedDate:'' };
+  DB.gifts=DB.gifts||[]; DB.gifts.push(g); saveLocal();
+  push('saveGift', g);
+  logActivity('12D Joy gift card', by+' issued '+code+' to '+buyer+' (₱'+fmt(paid)+' '+mop+')', 'info');
+  ['joy-buyer','joy-email','joy-for','joy-ref'].forEach(function(id){ document.getElementById(id).value=''; });
+  document.getElementById('joy-paid').value='1700';
+  document.getElementById('joy-issue-result').innerHTML='<div style="background:#fdf4f2;border:1.5px dashed #e5aeaa;border-radius:10px;padding:14px;">'+
+    '<div class="tm">New code for '+escHtml(buyer)+'</div><div style="font-size:26px;font-weight:800;letter-spacing:3px;color:#c8312b;font-family:monospace;margin:4px 0 10px;">'+code+'</div>'+
+    '<button class="btn btn-gold btn-sm" data-code="'+code+'" onclick="joyCopy(this.dataset.code)">Copy message for the buyer</button></div>';
+  joyRender();
+}
+function joyCheck(){
+  var code=(document.getElementById('joy-code-input').value||'').trim().toUpperCase(), out=document.getElementById('joy-check-result');
+  if(code&&code.indexOf('JOY-')!==0&&/^JOY/.test(code)) code='JOY-'+code.slice(3);
+  var g=joyCards().find(function(x){ return String(x.code||'').toUpperCase()===code; });
+  if(!code){ out.innerHTML=''; return; }
+  if(!g){ out.innerHTML='<div style="color:var(--danger,#b3261e);font-weight:600;">✗ No 12D Joy gift card with code '+escHtml(code)+'. Press ↻ Refresh if it was just sold on another device.</div>'; return; }
+  var head='<div style="font-weight:700;font-size:15px;">'+escHtml(g.code)+' · ₱2,000 credit</div><div class="tm" style="margin:4px 0 10px;">Bought by '+escHtml(g.clientName||g.name||'—')+' on '+escHtml(String(g.date||'').slice(0,10))+(joyField(g,'for')?' · for '+escHtml(joyField(g,'for')):'')+'</div>';
+  if(joyUsed(g)){ out.innerHTML='<div style="background:#fff4e5;border-radius:10px;padding:12px;">'+head+'<b style="color:#b3261e;">Already redeemed on '+escHtml(String(g.redeemedDate||g.redeemedAt||'').slice(0,10))+'.</b> Do not apply it again.</div>'; return; }
+  if(todayStr()>JOY_EXPIRES){ out.innerHTML='<div style="background:#fff4e5;border-radius:10px;padding:12px;">'+head+'<b style="color:#b3261e;">Expired</b> (valid until Mar 31, 2027).</div>'; return; }
+  out.innerHTML='<div style="background:#eef7f2;border-radius:10px;padding:12px;">'+head+'<b style="color:var(--success);">✓ Valid.</b> Take ₱2,000 off the invoice and write '+escHtml(g.code)+' in the notes.<br>'+
+    '<button class="btn btn-teal btn-sm" style="margin-top:10px;" data-code="'+escHtml(g.code)+'" onclick="joyRedeem(this.dataset.code)">Mark as Redeemed</button></div>';
+}
+function joyRedeem(code){
+  var g=joyCards().find(function(x){ return x.code===code; }); if(!g||joyUsed(g)) return;
+  if(!confirm('Mark '+code+' as redeemed? It can only be used once.')) return;
+  g.redeemed='Yes'; g.redeemedDate=todayStr(); g.redeemedAt=g.redeemedDate; saveLocal();
+  push('saveGift', { id:g.id, code:g.code, redeemed:'Yes', redeemedDate:g.redeemedDate });
+  logActivity('12D Joy gift card', ((typeof CURR_USER!=='undefined'&&CURR_USER)||'Staff')+' redeemed '+code, 'info');
+  notify('Gift card redeemed ✓','success'); joyCheck(); joyRender();
 }
 
 // ================================================================
@@ -4775,6 +4913,7 @@ function showPage(pg){
     transactions: ()=>{ if(hasUrl()&&(!DB.transactions||!DB.transactions.length)){ syncAll().then(()=>{ renderTxns(); showTxTab('inv'); }); } else { renderTxns(); showTxTab('inv'); } },
     expenses:     renderExpensesPage,
     gifts:        ()=>{ syncAll().then(renderGiftsPage); },
+    joy:          ()=>{ joyRender(); if(hasUrl()) syncAll().then(joyRender).catch(function(){}); },
     fund:         renderFundTransfersPage,
     eod:          renderEOD,
     settings:     renderSettings,
