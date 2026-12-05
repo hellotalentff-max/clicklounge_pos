@@ -2437,7 +2437,7 @@ tr:hover td { background:var(--light); }
       <button class="btn btn-teal btn-sm" onclick="calNavToday()">Today</button>
       <button class="btn btn-outline btn-sm" onclick="calNav(1)">Next →</button>
       <button class="btn btn-danger btn-sm" onclick="openBlockDialog()">🚫 Block Date/Time</button>
-      <button class="btn btn-outline btn-sm" onclick="if(confirm('Create session prep tasks for all existing photographer bookings that don\'t have one yet?')) backfillPhotographerTasks();" title="Create prep tasks for past bookings">🔄 Sync Session Tasks</button>
+      <button class="btn btn-outline btn-sm" onclick="if(confirm('Create session prep tasks for existing photographer bookings, and promo perk tasks for confirmed promo bookings, that don\'t have one yet?')) backfillPhotographerTasks();" title="Create prep tasks for past bookings">🔄 Sync Session Tasks</button>
       <button class="btn btn-gold btn-sm" onclick="openQuickBook()">➕ New Booking</button>
     </div>
   </div>
@@ -4110,6 +4110,87 @@ function createEditingTask(a){
   }catch(e){ console.error('createEditingTask:', e); }
 }
 
+// ── Auto-create a Promo Perks task for the Tasks Manager ──
+// Fired whenever a booking is confirmed. If the booking came from a promo
+// (12 Days of Joy, the Nov 27–29 sale, a Joy Stamps code), staff get one task
+// listing every freebie/discount owed to the client, due on the session date.
+function _promoPerks(a){
+  var n = String(a.notes||''), out = [], label = '', m;
+  function add(x){ x = String(x||'').trim(); if(x && out.indexOf(x) < 0) out.push(x); }
+  var sale = n.match(/SALE:\s*([^(|]+)/);
+  if(sale) label = sale[1].trim();
+  // 12 Days of Joy deal pages: "12 DAYS OF JOY (Day 3 Couples' Joy): perk, perk · Mon-Thu sessions only"
+  m = n.match(/12 DAYS OF JOY \(Day (\d+)\s*([^)]*)\):\s*([^|]*)/);
+  if(m){
+    label = label || ('12 Days of Joy · Day ' + m[1] + ': ' + m[2]);
+    m[3].split(' · ')[0].split(/,\s*/).forEach(add);
+    if(/Mon-Thu sessions only/.test(m[3])) add('Check the session is Monday–Thursday (this deal is weekday only)');
+  }
+  // Day 11 Bring a Friend (any package, no perks in the description)
+  if(/12 Days of Joy · Day 11/.test(n)){
+    add('₱200 off this booking (take it off the balance at the studio)');
+    add('Check the friend also booked on Dec 16 for a session on the same day as this one — they get ₱200 off too');
+    add('Double ClickCard stamps');
+  }
+  // Nov 27–29 sale: "SALE PERKS: a, b" (Festive Clicks) and "Glow-Up Sale perks: a + b" (Look Lab)
+  m = n.match(/SALE PERKS:\s*([^|]*)/); if(m) m[1].split(/,\s*/).forEach(add);
+  m = n.match(/Glow-Up Sale perks?:\s*([^|]*)/i); if(m) m[1].split(' + ').forEach(add);
+  // Joy Stamps reward code (added automatically from /joy, or typed by the client)
+  m = n.match(/JOY6-[A-Z0-9]{5}/i);
+  if(m){ add('FREE Christmas layout printout — Joy Stamps reward, code ' + m[0].toUpperCase() + ' (one per person)'); label = label || 'Joy Stamps reward'; }
+  if(!out.length && !label) return null;
+  if(!out.length) add('Promo booking — check the booking notes below for what was promised');
+  return { label: label || 'Promo', perks: out };
+}
+
+function createPromoTask(a){
+  try{
+    if(!a) return;
+    var p = _promoPerks(a); if(!p) return;
+    var client = String(a.fbName||'').trim();
+    var due = dateOnly(a.bookDate);
+    var exists = (DB.tasks||[]).some(function(t){
+      return String(t.type||'')==='promo' &&
+             String(t.client||'').toLowerCase()===client.toLowerCase() &&
+             String(t.due||'').slice(0,10)===due && !t.archived;
+    });
+    if(exists) return;
+    var task = {
+      id: uid(),
+      createdAt: todayStr(),
+      created: todayStr(),
+      type: 'promo',
+      title: '🎁 PROMO — ' + client + ' · ' + p.label + ' (' + (a.timeSlot||'') + ')',
+      client: client,
+      clientEmail: a.email||'',
+      due: due,
+      dueDate: due,
+      notes:
+        '🎁 DUE TO THE CLIENT (' + p.label + '):\n' +
+        p.perks.map(function(x){ return '☐ ' + x; }).join('\n') + '\n\n' +
+        '✅ Tick each one off on the session day. Prints and frames: prepare them with the client\'s order.\n\n' +
+        '— Package: ' + (a.service||'') + ' · Session: ' + due + ' ' + (a.timeSlot||'') + '\n' +
+        '— Booking notes: ' + String(a.notes||'').slice(0, 900),
+      driveLink: '',
+      stage: 'new',
+      done: '',
+      completed: '',
+      completedAt: '',
+      archived: '',
+      priority: 'high',
+      assignedTo: '',
+      updated: todayStr(),
+      updatedAt: todayStr()
+    };
+    if(!DB.tasks) DB.tasks = [];
+    DB.tasks.push(task);
+    saveLocal();
+    push('saveTask', task);
+    notify('🎁 Promo task created for ' + client + ': ' + p.perks.length + ' item(s) due on ' + due, 'success');
+    logActivity('Task Created', 'Promo Perks — ' + client + ' (due ' + due + ')', 'info');
+  }catch(e){ console.error('createPromoTask:', e); }
+}
+
 // Backfill: create session tasks for existing photographer bookings missing one.
 function backfillPhotographerTasks(){
   var today = todayStr();
@@ -4121,12 +4202,18 @@ function backfillPhotographerTasks(){
   var before = (DB.tasks||[]).filter(function(t){ return String(t.type||'')==='HMU Prep'; }).length;
   var editBefore = (DB.tasks||[]).filter(function(t){ return String(t.type||'')==='editing'; }).length;
   acks.forEach(function(a){ createHmuPrepTask(a); createEditingTask(a); });
+  var promoBefore = (DB.tasks||[]).filter(function(t){ return String(t.type||'')==='promo'; }).length;
+  (DB.acknowledgements||[]).forEach(function(a){
+    var st = String(a.status||'').toLowerCase(), d = String(a.bookDate||'').slice(0,10);
+    if(st === 'confirmed' && d >= today) createPromoTask(a);
+  });
+  var promoMade = (DB.tasks||[]).filter(function(t){ return String(t.type||'')==='promo'; }).length - promoBefore;
   var after = (DB.tasks||[]).filter(function(t){ return String(t.type||'')==='HMU Prep'; }).length;
   var editAfter = (DB.tasks||[]).filter(function(t){ return String(t.type||'')==='editing'; }).length;
   var made = after - before;
   var editMade = editAfter - editBefore;
-  notify('📋 Backfill complete — created ' + made + ' prep task(s) and ' + editMade + ' editing task(s) from ' + acks.length + ' photographer booking(s)', 'success');
-  return { scanned: acks.length, created: made, editingCreated: editMade };
+  notify('📋 Backfill complete — created ' + made + ' prep task(s) and ' + editMade + ' editing task(s) from ' + acks.length + ' photographer booking(s), plus ' + promoMade + ' promo task(s)', 'success');
+  return { scanned: acks.length, created: made, editingCreated: editMade, promoCreated: promoMade };
 }
 
 // ── Change Package ─────────────────────────────────────────────
@@ -4458,6 +4545,7 @@ async function submitChangePackage(id){
   });
   createHmuPrepTask(a);
   createEditingTask(a);
+  createPromoTask(a);
   saveLocal();
 
   // 4) block the follow-up slot for hair & makeup
@@ -4744,6 +4832,7 @@ async function quickConfirmBooking(btn){
       capiConfirmed(email, evId, total);
       createHmuPrepTask(ack);
       createEditingTask(ack);
+      createPromoTask(ack);
       renderCalendar();
     } else {
       notify('Failed: '+(result.error||'Unknown'),'error');
@@ -4796,6 +4885,7 @@ async function confirmAck(id){
   capiConfirmed(a.email, a.id, a.totalPrice);
   createHmuPrepTask(a);
   createEditingTask(a);
+  createPromoTask(a);
 
   // 💄 HMU: offer to block the following slot for hair & makeup time
   var slotNow = String(a.timeSlot||'').trim();
@@ -5930,6 +6020,7 @@ async function saveAck(){
         capiConfirmed(email, evId, total);
         createHmuPrepTask(ack);
         createEditingTask(ack);
+        createPromoTask(ack);
         closeModal();
         renderAcks();
         if(document.getElementById('page-calendar')?.classList.contains('active')) renderCalendar();
@@ -11366,6 +11457,7 @@ async function submitQuickBook(sendEmail){
         createHmuPrepTask(ack);
         createEditingTask(ack);
       }
+      createPromoTask(ack);
       if(_hasHMU(service)){
         var _hmuIdx = ALL_TIME_SLOTS.indexOf(timeSlot);
         var _hmuNext = (_hmuIdx > -1 && _hmuIdx < ALL_TIME_SLOTS.length - 1) ? ALL_TIME_SLOTS[_hmuIdx + 1] : null;
