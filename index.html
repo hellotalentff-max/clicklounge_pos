@@ -3996,11 +3996,12 @@ function calDeleteAck(btn) { var id=btn.dataset.aid; deleteAck(id); closeModal()
 // Fired whenever an HMU booking is confirmed (Quick Book + calendar confirm).
 // Staff fill in the peg, edit file names, shopping list, and notes.
 // True for any package that involves a photographer session (needs prep planning).
-// Self-shoot and event/booth rentals don't need a prep task.
+// Self-shoot (incl. the Self Shoot Christmas Special) and event/booth rentals don't need a prep task.
+// Festive Clicks (Little Joys / Holiday Bliss / Grand Holiday) are photographer-guided, so they do.
 function _isPhotographerPkg(svc){
   var s = String(svc||'').toLowerCase();
   if(_hasHMU(svc)) return true; // all HMU packages qualify
-  return /(styleshots|couple styleshots|luxe mode|coat code|pop reveal|radiant mama|candid kids|family portraits|pawtraits|grad-u-click|cap and gown|vip grad glam|bridal|photographer)/i.test(s);
+  return /(styleshots|couple styleshots|luxe mode|coat code|pop reveal|radiant mama|candid kids|family portraits|pawtraits|grad-u-click|cap and gown|vip grad glam|bridal|photographer|festive clicks|little joys|holiday bliss|grand holiday)/i.test(s);
 }
 
 function createHmuPrepTask(a){
