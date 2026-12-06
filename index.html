@@ -969,6 +969,14 @@ tr:hover td { background:var(--light); }
     
   </div>
 
+  <!-- Reschedule TBD: clients who moved their session but have no new date yet -->
+  <div class="card" id="dash-tbd-card" style="display:none;border-left:4px solid #b8860b;">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;gap:8px;">
+      <div class="ct" style="margin:0;">📌 Reschedule — Date TBD <span id="dash-tbd-count" style="font-size:11px;color:var(--muted);font-weight:400;"></span></div>
+    </div>
+    <div id="dash-tbd-list"></div>
+  </div>
+
   <!-- Two column layout: Transactions + Mini Calendar -->
   <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start;">
     <div class="card"><div class="ct">Today's Transactions</div><div id="dash-txns"></div></div>
@@ -4571,9 +4579,13 @@ function calRescheduleAck(btn){
   var a = (DB.acknowledgements||[]).find(function(x){ return x.id===id; });
   if(!a){ notify('Booking not found','error'); return; }
   var tomorrow = new Date(Date.now()+86400000).toISOString().slice(0,10);
+  var wasTBD = isTBDStatus(a.status);
+  var tbdInfo = wasTBD ? tbdFrom(a) : null;
   openModal(
-    '<h3 style="margin-bottom:4px;">📆 Reschedule Booking</h3>'+
-    '<div style="font-size:12px;color:var(--muted);margin-bottom:14px;"><strong>'+escHtml(a.fbName||'')+'</strong> · '+escHtml(a.service||'')+'<br>Currently: '+escHtml(dateOnly(a.bookDate))+' · '+escHtml(a.timeSlot||'—')+'</div>'+
+    '<h3 style="margin-bottom:4px;">📆 '+(wasTBD ? 'Set New Date' : 'Reschedule Booking')+'</h3>'+
+    '<div style="font-size:12px;color:var(--muted);margin-bottom:14px;"><strong>'+escHtml(a.fbName||'')+'</strong> · '+escHtml(a.service||'')+'<br>'+
+      (wasTBD ? 'Currently: <strong style="color:#8a6508;">Date TBD</strong>'+(tbdInfo.date ? ' (was '+escHtml(tbdInfo.date)+' · '+escHtml(tbdInfo.slot||'—')+')' : '')
+              : 'Currently: '+escHtml(dateOnly(a.bookDate))+' · '+escHtml(a.timeSlot||'—'))+'</div>'+
     '<div class="frow c2" style="margin-bottom:12px;">'+
       '<div class="field" style="margin:0;"><label>New Date</label>'+
         '<input type="date" id="rs-date" class="sinput" min="'+tomorrow+'" style="width:100%;"></div>'+
@@ -4582,9 +4594,15 @@ function calRescheduleAck(btn){
           ALL_TIME_SLOTS.map(function(s){ return '<option>'+s+'</option>'; }).join('')+
         '</select></div>'+
     '</div>'+
+    (wasTBD ? '' :
+    '<label style="display:flex;gap:8px;align-items:flex-start;font-size:12px;margin-bottom:12px;cursor:pointer;background:rgba(184,134,11,0.08);border:1px solid rgba(184,134,11,0.3);border-radius:8px;padding:9px 10px;">'+
+      '<input type="checkbox" id="rs-tbd" onchange="rsToggleTBD()" style="margin-top:2px;">'+
+      '<span><strong>📌 New date TBD</strong> — the client wants to reschedule but has no date yet. Frees the current slot and lists them under <em>Reschedule — Date TBD</em> on the Dashboard. The deposit stays on the booking.</span>'+
+    '</label>')+
     '<div id="rs-status" style="font-size:11px;color:var(--muted);margin-bottom:10px;display:none;"></div>'+
     '<div class="fe" style="gap:8px;">'+
-      '<button class="btn btn-outline" onclick="calDayClick(\''+dateOnly(a.bookDate)+'\')">← Back</button>'+
+      (wasTBD ? '<button class="btn btn-outline" onclick="closeModal()">Close</button>'
+              : '<button class="btn btn-outline" onclick="calDayClick(\''+dateOnly(a.bookDate)+'\')">← Back</button>')+
       '<button class="btn btn-gold" id="rs-submit" onclick="submitReschedule(\''+id+'\')">📆 Transfer Booking</button>'+
     '</div>'
   );
@@ -4593,10 +4611,13 @@ function calRescheduleAck(btn){
 async function submitReschedule(id){
   var a = (DB.acknowledgements||[]).find(function(x){ return x.id===id; });
   if(!a) return;
+  var tbdBox = document.getElementById('rs-tbd');
+  if(tbdBox && tbdBox.checked) return submitRescheduleTBD(a);
   var newDate = document.getElementById('rs-date').value;
   var newSlot = document.getElementById('rs-slot').value;
   if(!newDate){ notify('Pick a new date','error'); return; }
-  var oldDate = dateOnly(a.bookDate), oldSlot = a.timeSlot||'';
+  var wasTBD = isTBDStatus(a.status), tbdInfo = wasTBD ? tbdFrom(a) : null;
+  var oldDate = wasTBD ? (tbdInfo.date || '') : dateOnly(a.bookDate), oldSlot = wasTBD ? (tbdInfo.slot || '') : (a.timeSlot||'');
   if(newDate===oldDate && newSlot===oldSlot){ notify('Same date & slot — nothing to change','error'); return; }
 
   var btn = document.getElementById('rs-submit');
@@ -4622,6 +4643,11 @@ async function submitReschedule(id){
     // Update local ack
     a.bookDate = newDate; a.timeSlot = newSlot;
     if(isNoShowStatus(a.status)) a.status = 'Confirmed';   // moved to a new date, so it is live again
+    if(wasTBD){
+      a.status = tbdInfo.status || 'Confirmed';
+      var setLine = '📆 TBD reschedule set to '+newDate+' '+newSlot+' on '+todayStr();
+      a.notes = (a.notes ? a.notes+' | ' : '') + setLine;
+    }
     saveLocal();
     push('saveAcknowledgement', a);
     logActivity('Booking Rescheduled', (a.fbName||'')+' — '+oldDate+' '+oldSlot+' → '+newDate+' '+newSlot, 'info');
@@ -4629,11 +4655,96 @@ async function submitReschedule(id){
     closeModal();
     renderCalendar();
     renderAcks();
+    renderDashTBD();
   }catch(e){
     st.textContent='❌ '+e.message;
     st.style.color='var(--danger)';
     btn.disabled=false; btn.textContent='📆 Transfer Booking';
   }
+}
+
+// ── Reschedule with no date yet (TBD) ─────────────────────────────────────
+// Status 'Reschedule TBD'; the old date, slot and status are kept in the notes line
+// "📌 Reschedule TBD — was YYYY-MM-DD <slot> · status <status> · marked YYYY-MM-DD", and bookDate is
+// cleared so the booking leaves the calendar and upcoming lists until a new date is set.
+function isTBDStatus(st){ return /resched\w*\s*tbd|^tbd$/i.test(String(st||'').trim()); }
+function tbdFrom(a){
+  var m = String(a.notes||'').match(/📌 Reschedule TBD — was (\d{4}-\d{2}-\d{2})? ?(.*?) · status (.*?) · marked (\d{4}-\d{2}-\d{2})(?: · ([^|]*))?/g);
+  var last = m ? m[m.length-1] : '';
+  var r = last.match(/was (\d{4}-\d{2}-\d{2})? ?(.*?) · status (.*?) · marked (\d{4}-\d{2}-\d{2})(?: · ([^|]*))?/) || [];
+  return { date: r[1]||'', slot: (r[2]||'').trim(), status: (r[3]||'').trim(), marked: r[4]||'', note: (r[5]||'').trim() };
+}
+function rsToggleTBD(){
+  var on = document.getElementById('rs-tbd').checked;
+  ['rs-date','rs-slot'].forEach(function(i){ var el=document.getElementById(i); if(el){ el.disabled=on; el.style.opacity=on?'.4':''; } });
+  var b = document.getElementById('rs-submit');
+  if(b) b.textContent = on ? '📌 Mark as Reschedule TBD' : '📆 Transfer Booking';
+}
+async function submitRescheduleTBD(a){
+  var oldDate = dateOnly(a.bookDate), oldSlot = a.timeSlot||'';
+  var why = prompt('Optional note (e.g. "will message us in January", "waiting for school schedule"):', '');
+  if(why === null) return;
+  why = String(why).replace(/[|·]/g,' ').trim().slice(0,120);
+  var btn = document.getElementById('rs-submit');
+  btn.disabled = true; btn.textContent = '⏳ Freeing the slot…';
+  var st = document.getElementById('rs-status');
+  st.style.display=''; st.style.color='var(--muted)'; st.textContent='Removing the calendar event so the slot opens up…';
+  var freed = !hasUrl();
+  if(hasUrl()){
+    try{
+      // Same call as Cancel, but no email: removes the Google Calendar event (frees the slot and any reserved gown).
+      var r = await gasCall('cancelBooking', { id: a.id, fbName: a.fbName||'', notifyClient: false, cancelReason: '', email: '', package: a.service||'', bookDate: oldDate, timeSlot: oldSlot });
+      freed = !!(r && r.ok);
+    }catch(e){ freed = false; }
+  }
+  var prevStatus = isNoShowStatus(a.status) ? 'Confirmed' : (a.status || 'Pending');
+  var line = '📌 Reschedule TBD — was '+oldDate+' '+oldSlot+' · status '+prevStatus+' · marked '+todayStr()+(why ? ' · '+why : '');
+  a.notes = (a.notes ? a.notes+' | ' : '') + line;
+  a.status = 'Reschedule TBD';
+  a.bookDate = '';
+  saveLocal();
+  push('saveAcknowledgement', a);
+  logActivity('Booking Reschedule TBD', (a.fbName||'')+' — was '+oldDate+' '+oldSlot+(why?' · '+why:''), 'info');
+  notify('📌 '+(a.fbName||'Booking')+' marked Reschedule TBD'+(freed ? ' — slot freed' : ' — could not find the calendar event, check the calendar and remove it if it is still there'), freed ? 'success' : 'warn');
+  closeModal();
+  renderCalendar();
+  renderAcks();
+  renderDashTBD();
+}
+function calRescheduleTBDById(id){
+  calRescheduleAck({ dataset: { aid: id } });
+}
+function renderDashTBD(){
+  var card = document.getElementById('dash-tbd-card');
+  if(!card) return;
+  var list = (DB.acknowledgements||[]).filter(function(a){ return isTBDStatus(a.status); });
+  if(!list.length){ card.style.display='none'; return; }
+  card.style.display='';
+  list = list.map(function(a){ return { a: a, t: tbdFrom(a) }; })
+             .sort(function(x,y){ return String(x.t.marked).localeCompare(String(y.t.marked)); });
+  document.getElementById('dash-tbd-count').textContent = '· '+list.length+' client'+(list.length===1?'':'s');
+  var today = todayStr();
+  document.getElementById('dash-tbd-list').innerHTML = list.map(function(o){
+    var a = o.a, t = o.t;
+    var days = t.marked ? Math.round((Date.parse(today+'T00:00:00Z') - Date.parse(t.marked+'T00:00:00Z'))/86400000) : null;
+    var credit = t.date ? dpCreditInfo(t.date, a.downpayment) : {amount: +a.downpayment||0, until:'', month:''};
+    return '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--border);flex-wrap:wrap;">'+
+      '<div style="flex:1;min-width:200px;">'+
+        '<div style="font-weight:600;font-size:13px;">'+escHtml(a.fbName||'')+' <span style="font-size:11px;color:var(--muted);font-weight:400;">'+escHtml(a.ackNum||'')+'</span></div>'+
+        '<div style="font-size:11px;color:var(--muted);margin-top:2px;">'+escHtml(a.service||'—')+
+          (t.date ? ' · was '+escHtml(t.date)+(t.slot?' '+escHtml(t.slot):'') : '')+
+          (credit.amount ? ' · ₱'+fmt(credit.amount)+' deposit' : ' · no deposit')+'</div>'+
+        '<div style="font-size:11px;margin-top:2px;color:#8a6508;">'+
+          (days !== null ? 'TBD for '+days+' day'+(days===1?'':'s') : 'TBD')+
+          (credit.until ? ' · deposit usable until '+escHtml(credit.until) : '')+
+          (t.note ? ' · “'+escHtml(t.note)+'”' : '')+'</div>'+
+      '</div>'+
+      '<div style="display:flex;gap:6px;flex-shrink:0;">'+
+        (a.email ? '<span title="'+escHtml(a.email)+'" style="font-size:11px;color:var(--muted);align-self:center;">✉</span>' : '')+
+        '<button class="btn btn-sm btn-gold" onclick="calRescheduleTBDById(\''+a.id+'\')">📆 Set date</button>'+
+      '</div>'+
+    '</div>';
+  }).join('');
 }
 
 // Asks which cancellation email (if any) to send. Resolves to:
@@ -5097,6 +5208,7 @@ function renderDashboard(){
   }
   // Task alerts
   updateDashTaskAlert();
+  renderDashTBD();
   // Init known gift IDs
   (DB.gifts||[]).filter(g=>g.redeemed==='No'||!g.redeemed).forEach(g=>_knownGiftIds.add(g.id));
   // Mini calendar
@@ -6108,6 +6220,7 @@ function renderAcks(){
   // Status helper
   const getStatus = a => {
     const s = String(a.status||'').toLowerCase();
+    if(isTBDStatus(s))        return 'tbd';
     if(s.includes('confirm')) return 'confirmed';
     if(s.includes('cancel'))  return 'cancelled';
     if(isNoShowStatus(s))     return 'noshow';
@@ -6164,8 +6277,10 @@ function renderAcks(){
         ? 'background:rgba(192,84,74,0.08);color:var(--danger);border:1px solid rgba(192,84,74,0.2);'
         : status==='noshow'
         ? 'background:rgba(108,117,125,0.12);color:#6c757d;border:1px solid rgba(108,117,125,0.3);'
+        : status==='tbd'
+        ? 'background:rgba(184,134,11,0.12);color:#8a6508;border:1px solid rgba(184,134,11,0.35);'
         : 'background:rgba(215,144,104,0.12);color:var(--gold);border:1px solid rgba(215,144,104,0.3);';
-      const badgeLabel = status==='confirmed' ? '✓ Confirmed' : status==='cancelled' ? '✕ Cancelled' : status==='noshow' ? '👻 No-show' : '⏳ Pending';
+      const badgeLabel = status==='confirmed' ? '✓ Confirmed' : status==='cancelled' ? '✕ Cancelled' : status==='noshow' ? '👻 No-show' : status==='tbd' ? '📌 Resched TBD' : '⏳ Pending';
 
       // Balance due
       const total    = +a.totalPrice||+a.total||0;
