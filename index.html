@@ -1566,7 +1566,7 @@ tr:hover td { background:var(--light); }
           <option value="today">Today</option>
           <option value="month">This Month</option>
           <option value="all">All Time</option>
-        </select>
+        <option value="pwd">PWD / Senior</option></select>
         <button class="btn btn-sm btn-outline" onclick="syncAll().then(renderTxns)" title="Refresh from Sheets">↻ Refresh</button>
       </div>
       <div id="tx-table"></div>
@@ -6843,8 +6843,17 @@ function pwdDiscount_(svcs){
   const top=svcs.reduce((a,b)=>a.price>b.price?a:b);
   const disc=Math.round((Math.min(sc,pax)/pax)*top.price*0.20);
   if(sc>pax) return {disc,note:'Check Pax: '+sc+' PWD / Senior but only '+pax+' pax. Discount on "'+top.name+'": ₱'+fmt(disc),ok:false};
-  return {disc,note:'Discount on "'+top.name+'": ₱'+fmt(disc),ok:true};
+  return {disc,note:'Discount on "'+top.name+'": ₱'+fmt(disc),ok:true,rec:{line:INV.indexOf(top),pax,sc,amt:disc}};
 }
+// The saved record of a PWD / Senior discount: {pax, sc, amt} on the discounted item line.
+// Kept inside the items JSON, so the Transactions sheet needs no new column. Invoices from
+// before 2026-12-15 don't have it.
+function pwdRecord_(t){
+  var items=[]; try{ items=Array.isArray(t.items)?t.items:JSON.parse(t.items||'[]'); }catch(e){}
+  var hit=(Array.isArray(items)?items:[]).find(function(i){ return i&&i.pwd&&+i.pwd.amt>0; });
+  return hit?{pax:+hit.pwd.pax||1,sc:+hit.pwd.sc||0,amt:+hit.pwd.amt}:null;
+}
+function pwdText_(r){ return r.sc+' PWD / Senior of '+r.pax+' pax'; }
 // Ticking the box means at least one person; typing a count means the box should be ticked.
 function pwdToggled(){
   const en=document.getElementById('d-en'), sc=document.getElementById('d-sc');
@@ -6943,6 +6952,7 @@ async function submitInvoice(){
   const vApp=(!dEn&&vAmt>=100&&vAmt<=500)?vAmt:0;
   const totalDisc=disc+vApp, total=sub-totalDisc, balance=Math.max(0,total-dpAmt);
   const txn={id:uid(),invoiceNum:invNum,date:todayStr(),time:timeStrPH(),staff,clientName,items:JSON.parse(JSON.stringify(INV)),subtotal:sub,discount:totalDisc,downpayment:dpAmt,total,balance,balanceMOP:mop,voucher:vApp};
+  if(pwd.rec&&disc>0) txn.items[pwd.rec.line].pwd={pax:pwd.rec.pax,sc:pwd.rec.sc,amt:pwd.rec.amt};
   DB.transactions.push(txn); saveLocal(); notify('Invoice saved: '+invNum);
   logActivity('Invoice Submitted', invNum+' — '+clientName+' — ₱'+fmt(total), 'success');
   await push('saveTransaction',txn);
@@ -7113,6 +7123,7 @@ function printInvoice(id){
   const svcsOnly=items.filter(i=>!i.isAddon);
   const addsOnly=items.filter(i=>i.isAddon);
   const isVoid=(t.invoiceNum||'').startsWith('[VOID]');
+  const pwdRec=pwdRecord_(t);
 
   document.getElementById('print-area').innerHTML=`
 <style>
@@ -7200,7 +7211,7 @@ function printInvoice(id){
   <div class="totals-box">
     <div class="tot-row"><span>Services Subtotal</span><span>₱${fmt(+t.subtotal-(addsOnly.reduce((s,i)=>s+i.price*i.qty,0)))}</span></div>
     ${addsOnly.length?`<div class="tot-row"><span>Add-ons Subtotal</span><span>₱${fmt(addsOnly.reduce((s,i)=>s+i.price*i.qty,0))}</span></div>`:''}
-    ${+t.discount>0?`<div class="tot-row discount"><span>Discount</span><span>-₱${fmt(+t.discount)}</span></div>`:''}
+    ${+t.discount>0?`<div class="tot-row discount"><span>${pwdRec?'PWD / Senior Discount ('+pwdRec.sc+' of '+pwdRec.pax+' pax)':'Discount'}</span><span>-₱${fmt(+t.discount)}</span></div>`:''}
     ${+t.downpayment>0?`<div class="tot-row discount"><span>Downpayment Applied</span><span>-₱${fmt(+t.downpayment)}</span></div>`:''}
     <div class="tot-row total-row"><span>Total Amount</span><span>₱${fmt(+t.total)}</span></div>
     <div class="tot-row balance-row"><span>Balance Due</span><span>₱${fmt(+t.balance)}</span></div>
@@ -7527,6 +7538,7 @@ function renderTxns(){
 
   if(filter==='today') txns = txns.filter(function(t){ return String(t.date||'').slice(0,10)===today; });
   if(filter==='month') txns = txns.filter(function(t){ return String(t.date||'').startsWith(month); });
+  if(filter==='pwd') txns = txns.filter(function(t){ return !!pwdRecord_(t); });
   if(q) txns = txns.filter(function(t){
     return String(t.clientName||'').toLowerCase().includes(q) || String(t.invoiceNum||'').toLowerCase().includes(q);
   });
@@ -7543,12 +7555,14 @@ function renderTxns(){
     var items  = [];
     try{ items = Array.isArray(t.items) ? t.items : JSON.parse(t.items||'[]'); }catch(e){}
     var svcs = items.map(function(i){ return i.name+(i.qty>1?' x'+i.qty:''); }).join(', ') || t.itemsSummary || '—';
+    var pr = pwdRecord_(t);
     rows += '<tr style="opacity:'+(isVoid?'0.4':'1')+';background:'+(isVoid?'var(--light)':'')+';">'+
       '<td><span class="badge b-gold" style="font-size:9px;">'+escHtml(t.invoiceNum||'')+'</span></td>'+
       '<td style="font-size:11px;white-space:nowrap;">'+escHtml(String(t.date||'').slice(0,10))+'</td>'+
       '<td style="font-weight:500;">'+escHtml(t.clientName||'')+'</td>'+
       '<td style="font-size:11px;color:var(--muted);max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+escHtml(svcs)+'</td>'+
-      '<td style="text-align:right;font-weight:600;color:'+(isVoid?'var(--danger)':'')+';">&#8369;'+fmt(+t.total||0)+'</td>'+
+      '<td style="text-align:right;font-weight:600;color:'+(isVoid?'var(--danger)':'')+';">&#8369;'+fmt(+t.total||0)+
+        (pr?'<div style="font-size:10px;font-weight:500;color:var(--success);white-space:nowrap;">'+pwdText_(pr)+' · -&#8369;'+fmt(pr.amt)+'</div>':'')+'</td>'+
       '<td style="font-size:11px;color:var(--muted);">'+escHtml(t.balanceMOP||t.mop||'—')+'</td>'+
       '<td style="white-space:nowrap;">'+
         '<button class="btn btn-sm btn-outline" style="padding:2px 7px;" data-tid="'+t.id+'" onclick="printInvoice(this.dataset.tid)">&#128424;</button>'+
