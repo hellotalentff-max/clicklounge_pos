@@ -2710,10 +2710,10 @@ let _knownBookingIds = new Set();
 // ================================================================
 const SVC_DEFAULTS = {
   ss:[{n:'Pose with Serra',p:1200},{n:'Snapshot Selfie',p:500},{n:'Tribe Time',p:800},{n:'Crowd Cam',p:1000},{n:'Crew Captures',p:1200},{n:'Frenzy Snaps',p:700},{n:'Party Clicks',p:1000},{n:'Click Captures',p:1500}],
-  ph:[{n:'Styleshots S',p:1500},{n:'Styleshots L',p:2000},{n:'Fambam',p:1700},{n:'Famvibes',p:2200},{n:'Onederful',p:1500},{n:'Twogether',p:2000},{n:'Big Kid',p:2000},{n:'All Star',p:2500},{n:'Cap & Gown',p:700},{n:'Grad-u-click',p:1200},{n:'VIP Grad Glam',p:2500}],
+  ph:[{n:'Styleshots S',p:1500},{n:'Styleshots L',p:2000},{n:'Fambam',p:1700},{n:'Famvibes',p:2200},{n:'Fam Story',p:3500},{n:'Onederful',p:1500},{n:'Twogether',p:2000},{n:'Big Kid',p:2000},{n:'All Star',p:2500},{n:'Cap & Gown',p:700},{n:'Grad-u-click',p:1200},{n:'VIP Grad Glam',p:2500}],
   ot:[{n:'ID Pic',p:250},{n:'Frame',p:1500},{n:'Disc Frame',p:900},{n:'4R Print',p:50},{n:'8R/A4',p:200},{n:'Styleshots Promo',p:3000},{n:'Couple Styleshots',p:4000},{n:'PopReveal',p:2500},{n:'MamaLove',p:2000},{n:'Glowing Mom',p:5500},{n:'Moments Fam',p:3000},{n:'Generations',p:4000}],
   as:[{n:'5 mins',p:100},{n:'4R Print',p:50},{n:'Pax',p:100},{n:'Double Glass Frame (8R)',p:1500},{n:'HMU',p:2000},{n:'Digital Copy',p:200},{n:'Pet',p:100},{n:'Set Design',p:700},{n:'Balloon',p:75},{n:'Theme Set Up',p:2000},{n:'Photographer',p:850},{n:'8x24 Print',p:350},{n:'Acrylic Frame w/ Gold Studs (8x24)',p:1000},{n:'5R Frame',p:800},{n:'Prestige Backdrop',p:300},{n:'Photo Edit (5)',p:1000}],
-  ap:[{n:'5 mins',p:200},{n:'Pax',p:200},{n:'Photo Edit',p:300},{n:'Rush Edit',p:500},{n:'Photo Edit (5)',p:1000},{n:'8x24 Print',p:350},{n:'Acrylic Frame w/ Gold Studs (8x24)',p:1000},{n:'Prestige Backdrop',p:300},{n:'Double Glass Frame (8R)',p:1500},{n:'5R Frame',p:800}]
+  ap:[{n:'5 mins',p:200},{n:'15 mins',p:500},{n:'Pax',p:200},{n:'Photo Edit',p:300},{n:'Rush Edit',p:500},{n:'Photo Edit (5)',p:1000},{n:'8x24 Print',p:350},{n:'Acrylic Frame w/ Gold Studs (8x24)',p:1000},{n:'Prestige Backdrop',p:300},{n:'Double Glass Frame (8R)',p:1500},{n:'5R Frame',p:800}]
 };
 function loadSVC(){ try{ const s=localStorage.getItem('cl_svc'); return s?JSON.parse(s):JSON.parse(JSON.stringify(SVC_DEFAULTS)); }catch(e){ return JSON.parse(JSON.stringify(SVC_DEFAULTS)); } }
 function saveSVC(svc){ try{ localStorage.setItem('cl_svc',JSON.stringify(svc)); }catch(e){} }
@@ -2749,6 +2749,15 @@ let SVC = loadSVC();
   add('as','Double Glass Frame (8R)',1500); add('as','5R Frame',800);
   add('ap','Double Glass Frame (8R)',1500); add('ap','5R Frame',800);
   saveSVC(SVC); try{ localStorage.setItem('cl_svc_v4','2026-11'); }catch(e){}
+})();
+// Dec 2026: 15 mins ₱500 (photographer add-on) and the Fam Story package ₱3,500.
+// A 15-minute button staff already added is repriced, not duplicated.
+(function(){
+  try{ if(localStorage.getItem('cl_svc_v5')==='2026-12') return; }catch(e){ return; }
+  const after=(cat,prev,item)=>{ const i=SVC[cat].findIndex(x=>x.n===prev); SVC[cat].splice(i<0?SVC[cat].length:i+1,0,item); };
+  if(SVC.ap){ const m=SVC.ap.find(i=>/^\+?\s*15\s*min/i.test(i.n)); if(m) m.p=500; else after('ap','5 mins',{n:'15 mins',p:500}); }
+  if(SVC.ph && !SVC.ph.some(i=>/fam\s*story/i.test(i.n))) after('ph','Famvibes',{n:'Fam Story',p:3500});
+  saveSVC(SVC); try{ localStorage.setItem('cl_svc_v5','2026-12'); }catch(e){}
 })();
 const SVC_LABELS = { ss:'Self Shoot', ph:'Photographer', ot:'Others', as:'Add-ons — Self Shoot', ap:'Add-ons — Photographer' };
 
@@ -11434,6 +11443,7 @@ function pkgOptionsHtml(){
             '<option value="Radiant Mama - Glowing Mom" data-price="5500" data-pax="1">Radiant Mama — Glowing Mom + HMU 💄 (₱5,500)</option>'+
             '<option value="Candid Kids" data-price="1500" data-pax="3">Candid Kids (from ₱1,500)</option>'+
             '<option value="Family Portraits" data-price="1700" data-pax="10">Family Portraits (from ₱1,700)</option>'+
+            '<option value="Family Portraits - Fam Story" data-price="3500" data-pax="10">Family Portraits — Fam Story (₱3,500)</option>'+
             '<option value="PAWtraits" data-price="1500" data-pax="4">PAWtraits (from ₱1,500)</option>'+
           '</optgroup>'+
           '<optgroup label="Photographer — Graduation & Bridal">'+
