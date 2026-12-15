@@ -1138,14 +1138,14 @@ tr:hover td { background:var(--light); }
         <!-- PWD / SC Discount -->
         <div style="background:var(--light);border-radius:8px;padding:10px 12px;margin-bottom:12px;">
           <label style="display:flex;align-items:center;gap:8px;font-size:12px;cursor:pointer;margin-bottom:6px;">
-            <input type="checkbox" id="d-en" onchange="recalc()" style="accent-color:var(--teal);"> PWD / Senior Citizen Discount
+            <input type="checkbox" id="d-en" onchange="pwdToggled()" style="accent-color:var(--teal);"> PWD / Senior Citizen Discount
           </label>
           <div style="display:flex;gap:8px;">
             <div class="field" style="margin:0;flex:1;"><label style="font-size:9px;">Pax</label>
               <input type="number" id="d-pax" class="sinput" value="1" min="1" oninput="recalc()" style="padding:5px 8px;font-size:12px;">
             </div>
             <div class="field" style="margin:0;flex:1;"><label style="font-size:9px;"># SC/PWD</label>
-              <input type="number" id="d-sc" class="sinput" value="0" min="0" oninput="recalc()" style="padding:5px 8px;font-size:12px;">
+              <input type="number" id="d-sc" class="sinput" value="0" min="0" oninput="pwdCountTyped()" style="padding:5px 8px;font-size:12px;">
             </div>
           </div>
           <div id="d-show" style="display:none;font-size:11px;color:var(--success);margin-top:4px;font-weight:500;"></div>
@@ -6831,6 +6831,31 @@ function viewAckFromInv(){
   const reg=DB.registrations.find(r=>r.fbName.toLowerCase()===name.toLowerCase()&&dateOnly(r.date) === todayStr());
   if(reg&&reg.ackId) printAck(reg.ackId);
 }
+// PWD / Senior discount: 20% off one person's share of the highest-priced package.
+// Used by both the live summary and the saved invoice, so the two can't differ.
+function pwdDiscount_(svcs){
+  const on=!!document.getElementById('d-en')?.checked;
+  const pax=Math.max(1,parseInt(document.getElementById('d-pax')?.value)||1);
+  const sc=Math.max(0,parseInt(document.getElementById('d-sc')?.value)||0);
+  if(!on) return {disc:0,note:'',ok:true};
+  if(!svcs.length) return {disc:0,note:'No discount yet: add the package from the Services list. Add-ons and custom items are not discounted.',ok:false};
+  if(!sc) return {disc:0,note:'No discount yet: enter how many are PWD / Senior.',ok:false};
+  const top=svcs.reduce((a,b)=>a.price>b.price?a:b);
+  const disc=Math.round((Math.min(sc,pax)/pax)*top.price*0.20);
+  if(sc>pax) return {disc,note:'Check Pax: '+sc+' PWD / Senior but only '+pax+' pax. Discount on "'+top.name+'": ₱'+fmt(disc),ok:false};
+  return {disc,note:'Discount on "'+top.name+'": ₱'+fmt(disc),ok:true};
+}
+// Ticking the box means at least one person; typing a count means the box should be ticked.
+function pwdToggled(){
+  const en=document.getElementById('d-en'), sc=document.getElementById('d-sc');
+  if(en.checked && !(parseInt(sc.value)>0)) sc.value=1;
+  if(!en.checked) sc.value=0;
+  recalc();
+}
+function pwdCountTyped(){
+  if(parseInt(document.getElementById('d-sc').value)>0) document.getElementById('d-en').checked=true;
+  recalc();
+}
 function recalc(){
   const lEl=document.getElementById('inv-lines'), tEl=document.getElementById('inv-totals');
   if(!lEl) return;
@@ -6853,19 +6878,13 @@ function recalc(){
   lEl.innerHTML=itemHtml;
   const svcs=INV.filter(i=>!i.isAddon), adds=INV.filter(i=>i.isAddon);
   const svcsT=svcs.reduce((s,i)=>s+i.price*i.qty,0), addsT=adds.reduce((s,i)=>s+i.price*i.qty,0), sub=svcsT+addsT;
-  let disc=0;
   const dEn=document.getElementById('d-en')?.checked;
-  const dPax=parseInt(document.getElementById('d-pax')?.value)||1;
-  const dSC=parseInt(document.getElementById('d-sc')?.value)||0;
+  const pwd=pwdDiscount_(svcs), disc=pwd.disc;
   const vAmt=parseFloat(document.getElementById('v-amt')?.value)||0;
   const dpAmt=parseFloat(document.getElementById('dp-amt')?.value)||0;
   const ds=document.getElementById('d-show');
-  if(dEn&&dSC>0&&svcs.length>0){
-    const top=svcs.reduce((a,b)=>a.price>b.price?a:b);
-    disc=Math.round((dSC/dPax)*top.price*0.20);
-    if(ds){ds.style.display='';ds.textContent=`Discount on "${top.name}": ₱${fmt(disc)}`;}
-    document.getElementById('v-amt').disabled=true;
-  } else { if(ds) ds.style.display='none'; document.getElementById('v-amt').disabled=false; }
+  if(ds){ ds.style.display=pwd.note?'':'none'; ds.textContent=pwd.note; ds.style.color=pwd.ok?'var(--success)':'var(--danger)'; }
+  document.getElementById('v-amt').disabled=!!dEn;   // a voucher can't be combined with the PWD / Senior discount
   const vApp=(!dEn&&vAmt>=100&&vAmt<=500)?vAmt:0;
   const totalDisc=disc+vApp, total=sub-totalDisc, balance=Math.max(0,total-dpAmt);
   var totHtml = '<div class="il"><span class="tm">Services</span><span>&#8369;'+fmt(svcsT)+'</span></div>'+
@@ -6917,12 +6936,10 @@ async function submitInvoice(){
   const svcs=INV.filter(i=>!i.isAddon), adds=INV.filter(i=>i.isAddon);
   const svcsT=svcs.reduce((s,i)=>s+i.price*i.qty,0), addsT=adds.reduce((s,i)=>s+i.price*i.qty,0), sub=svcsT+addsT;
   const dEn=document.getElementById('d-en').checked;
-  const dPax=parseInt(document.getElementById('d-pax').value)||1;
-  const dSC=parseInt(document.getElementById('d-sc').value)||0;
   const vAmt=parseFloat(document.getElementById('v-amt').value)||0;
   const dpAmt=parseFloat(document.getElementById('dp-amt').value)||0;
-  let disc=0;
-  if(dEn&&dSC>0&&svcs.length>0){ const top=svcs.reduce((a,b)=>a.price>b.price?a:b); disc=Math.round((dSC/dPax)*top.price*0.20); }
+  const pwd=pwdDiscount_(svcs), disc=pwd.disc;
+  if(!pwd.ok){ notify(pwd.note,'error'); return; }
   const vApp=(!dEn&&vAmt>=100&&vAmt<=500)?vAmt:0;
   const totalDisc=disc+vApp, total=sub-totalDisc, balance=Math.max(0,total-dpAmt);
   const txn={id:uid(),invoiceNum:invNum,date:todayStr(),time:timeStrPH(),staff,clientName,items:JSON.parse(JSON.stringify(INV)),subtotal:sub,discount:totalDisc,downpayment:dpAmt,total,balance,balanceMOP:mop,voucher:vApp};
