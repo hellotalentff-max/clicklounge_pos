@@ -5246,6 +5246,16 @@ function renderDashboard(){
   loadDashCalEvents();
 }
 
+// Bank to Bank transfers (money moved between the studio's own accounts; notes hold "From → To · note")
+function b2bRows_(fts){
+  return (fts||[]).filter(function(f){ return /bank to bank/i.test(String(f.type||'')); })
+    .sort(function(a,b){ return String(a.date).localeCompare(String(b.date)); })
+    .map(function(f){
+      var n = String(f.notes||''), m = n.match(/^(.*?)\s*→\s*(.*?)(?:\s·\s(.*))?$/);
+      return { date: String(f.date||'').slice(0,10), route: m ? m[1]+' → '+m[2] : '—', note: m ? (m[3]||'') : n, ref: f.ref||'', amt: +f.amt||0 };
+    });
+}
+
 // ================================================================
 //  CASHFLOW PDF REPORT
 // ================================================================
@@ -5271,6 +5281,8 @@ function printCashflowReport(){
   const totalRefunds  = refunds.reduce((s,f)=>s+(+f.amt||0),0);
   const totalGCashTx  = gcashToBk.reduce((s,f)=>s+(+f.amt||0),0);
   const totalCashDep  = cashToBk.reduce((s,f)=>s+(+f.amt||0),0);
+  const b2b           = b2bRows_(fundTransfers);
+  const totalB2B      = b2b.reduce((s,f)=>s+f.amt,0);
   const gcashCollected= txns.reduce((s,t)=>s+(isSplitMOP(t)?mopAmt(t,'GCash'):((t.balanceMOP==='GCash'||t.mop==='GCash')?(+t.total||0):0)),0);
   const cashCollected = txns.reduce((s,t)=>s+(isSplitMOP(t)?mopAmt(t,'Cash'):((t.balanceMOP==='Cash'||t.mop==='Cash')?(+t.total||0):0)),0);
   const cashExpenses  = expenses.filter(e=>!e.mop||e.mop==='Cash').reduce((s,e)=>s+(+e.amt||0),0);
@@ -5402,6 +5414,13 @@ function printCashflowReport(){
         <tr class="totrow"><td>Total Accounted</td><td class="ra">${fmtP(totalAccounted)}</td><td></td></tr>
       </tbody>
     </table>
+
+    <div class="lbl" style="margin-top:14px;font-weight:700;">&#127974; Bank to Bank Transfers</div>
+    ${b2b.length ? '<table><thead><tr><th>Date</th><th>From &rarr; To</th><th>Reference</th><th>Notes</th><th class="ra">Amount</th></tr></thead><tbody>'+
+      b2b.map(function(f){ return '<tr><td>'+fmtD(f.date)+'</td><td>'+escHtml(f.route)+'</td><td>'+escHtml(f.ref||'—')+'</td><td>'+escHtml(f.note||'—')+'</td><td class="ra">'+fmtP(f.amt)+'</td></tr>'; }).join('')+
+      '<tr class="totrow"><td colspan="4">Total moved between accounts</td><td class="ra">'+fmtP(totalB2B)+'</td></tr></tbody></table>'+
+      '<div class="sub" style="margin-top:4px;">Moved between the studio&#39;s own accounts &mdash; Cash in Checking and Total Accounted are unchanged.</div>'
+      : '<div class="sub">No bank to bank transfers this period.</div>'}
   </div>
 
   <div class="section">
@@ -10928,6 +10947,8 @@ function _generateMonthlyReport(){
   const totalGCashTransferred = allGCashTransfers.reduce((s,f)=>s+(+f.amt||0),0);
   const allCashToBank         = allFundTransfers.filter(f=>f.type&&f.type.toLowerCase().includes('cash to bank'));
   const totalCashDeposited    = allCashToBank.reduce((s,f)=>s+(+f.amt||0),0);
+  const allB2B                = b2bRows_(allFundTransfers);
+  const totalB2B              = allB2B.reduce((s,f)=>s+f.amt,0);
 
   // Net sales = Total sales - expenses - refunds
   const netIncome = totalSales - totalExpenses - totalRefunds;
@@ -11157,6 +11178,12 @@ function _generateMonthlyReport(){
         <span style="font-weight:700;">Total Accounted</span>
         <span style="font-weight:700;color:var(--teal);">₱${fmt(cashInBox+cashInChecking+gcashBalance)}</span>
       </div>
+
+      <div class="ct" style="margin-top:14px;">🏦 Bank to Bank Transfers</div>
+      ${allB2B.length ? allB2B.map(function(f){ return '<div class="il"><span class="tm">'+escHtml(f.date)+' · '+escHtml(f.route)+(f.ref?' · '+escHtml(f.ref):'')+(f.note?' · '+escHtml(f.note):'')+'</span><span style="font-weight:500;">₱'+fmt(f.amt)+'</span></div>'; }).join('')+
+        '<div class="il" style="border-top:1px solid var(--light2);padding-top:6px;margin-top:2px;"><span style="font-weight:600;">Total moved between accounts</span><span style="font-weight:700;">₱'+fmt(totalB2B)+'</span></div>'+
+        '<div class="tm" style="margin-top:6px;">Moved between the studio\'s own accounts, so Cash in Checking and Total Accounted stay the same.</div>'
+        : '<div class="tm">No bank to bank transfers this period.</div>'}
     </div>
 
     <!-- Store print data in a global variable — cleanest approach -->
@@ -11171,10 +11198,7 @@ function _generateMonthlyReport(){
     pkgTotalRev,
     pkgMaxRev,
     expenses: allExpenses,
-    fundTransfers: eods.reduce(function(acc,r){
-      const fts = Array.isArray(r.fundTransfers) ? r.fundTransfers : [];
-      return acc.concat(fts.map(function(f){ return Object.assign({date:r.date}, f); }));
-    }, [])
+    fundTransfers: allFundTransfers.slice()   // same list as the screen: Fund Transfers page, or the EOD reports when it has none
   };
 
 }
