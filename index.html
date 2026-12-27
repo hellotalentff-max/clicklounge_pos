@@ -1171,7 +1171,7 @@ tr:hover td { background:var(--light); }
           <label>Balance Mode of Payment</label>
           <select id="bal-mop" class="sinput" onchange="toggleMopSplit()">
             <option value="">— Select —</option>
-            <option>Cash</option><option>GCash</option><option>Maya</option><option>BPI</option><option>Mixed</option>
+            <option>Cash</option><option>GCash</option><option>Maya</option><option>BPI</option><option>MariBank</option><option>Mixed</option>
           </select>
           <div id="mop-split" style="display:none;margin-top:8px;padding:10px;border:1px dashed var(--light2);border-radius:8px;">
             <div style="font-size:10px;color:var(--muted);margin-bottom:6px;">How much was paid with each? Must add up to the balance due.</div>
@@ -1180,6 +1180,7 @@ tr:hover td { background:var(--light); }
               <label style="font-size:10px;">GCash<input type="number" min="0" step="0.01" class="sinput mop-part" data-m="GCash" oninput="updMopSplit()" style="padding:5px 8px;"></label>
               <label style="font-size:10px;">Maya<input type="number" min="0" step="0.01" class="sinput mop-part" data-m="Maya" oninput="updMopSplit()" style="padding:5px 8px;"></label>
               <label style="font-size:10px;">BPI<input type="number" min="0" step="0.01" class="sinput mop-part" data-m="BPI" oninput="updMopSplit()" style="padding:5px 8px;"></label>
+              <label style="font-size:10px;">MariBank<input type="number" min="0" step="0.01" class="sinput mop-part" data-m="MariBank" oninput="updMopSplit()" style="padding:5px 8px;"></label>
             </div>
             <div id="mop-split-sum" style="font-size:11px;margin-top:6px;"></div>
           </div>
@@ -1691,7 +1692,7 @@ tr:hover td { background:var(--light); }
       <label class="tm">Buyer name *<input id="joy-buyer" class="sinput" style="width:100%;margin-top:4px;" placeholder="Facebook name"></label>
       <label class="tm">Buyer email<input id="joy-email" class="sinput" type="email" style="width:100%;margin-top:4px;" placeholder="optional"></label>
       <label class="tm">Gift for (recipient)<input id="joy-for" class="sinput" style="width:100%;margin-top:4px;" placeholder="optional"></label>
-      <label class="tm">Paid via *<select id="joy-mop" class="sinput" style="width:100%;margin-top:4px;"><option>GCash</option><option>BPI</option><option>Cash</option><option>Card</option></select></label>
+      <label class="tm">Paid via *<select id="joy-mop" class="sinput" style="width:100%;margin-top:4px;"><option>GCash</option><option>BPI</option><option>MariBank</option><option>Cash</option><option>Card</option></select></label>
       <label class="tm">Amount paid (₱) *<input id="joy-paid" class="sinput" type="number" min="0" step="1" value="1700" style="width:100%;margin-top:4px;"></label>
       <label class="tm">Payment reference<input id="joy-ref" class="sinput" style="width:100%;margin-top:4px;" placeholder="GCash ref no. (optional)"></label>
     </div>
@@ -1736,6 +1737,7 @@ tr:hover td { background:var(--light); }
               <option value="GCash">GCash</option>
               <option value="BPI">BPI</option>
               <option value="Maya">Maya</option>
+              <option value="MariBank">MariBank</option>
               <option value="Credit Card">Credit Card</option>
             </select>
           </div>
@@ -3329,8 +3331,9 @@ function genEODlive(){
   var ackGcashDP  = todayAcks.filter(function(a){ return a.mop==='GCash'; }).reduce(function(s,a){ return s+(+a.downpayment||0); },0);
   var totalDPs    = todayAcks.reduce(function(s,a){ return s+(+a.downpayment||0); },0);
   var totalExp    = todayExp.reduce(function(s,e){ return s+(+e.amt||0); },0);
-  var cashToBank  = fts.filter(function(f){ return String(f.type||'').includes('Cash to Bank'); }).reduce(function(s,f){ return s+(+f.amt||0); },0);
+  var cashToBank  = fts.filter(function(f){ return /^cash to bank/i.test(String(f.type||'').trim()); }).reduce(function(s,f){ return s+(+f.amt||0); },0);
   var gcashToBank = fts.filter(function(f){ return String(f.type||'').includes('GCash to Bank'); }).reduce(function(s,f){ return s+(+f.amt||0); },0);
+  var bankToBank  = fts.filter(function(f){ return /bank to bank/i.test(String(f.type||'')); }).reduce(function(s,f){ return s+(+f.amt||0); },0);
   var refunds     = fts.filter(function(f){ return String(f.type||'').includes('Refund'); }).reduce(function(s,f){ return s+(+f.amt||0); },0);
   var totalCashIn = cashRev + ackCashDP;
   var cashExpenses = todayExp.filter(function(e){ return (e.mop||'Cash')==='Cash'; }).reduce(function(s,e){ return s+(+e.amt||0); },0);
@@ -3380,6 +3383,7 @@ function genEODlive(){
   if(totalExp && totalExp!==cashExpenses) html += '<tr style="background:var(--light);"><td style="padding:6px 8px;color:var(--muted);">Total Expenses (all MOP)</td><td style="padding:6px 8px;text-align:right;color:var(--muted);">\u20b1'+fmt(totalExp)+'</td></tr>';
   html += '<tr style="border-top:2px solid var(--border);font-weight:700;"><td style="padding:8px;">Expected Cash</td><td style="padding:8px;text-align:right;">\u20b1'+fmt(expectedCash)+'</td></tr>';
   if(gcashRev+ackGcashDP>0) html += '<tr style="background:var(--light);"><td style="padding:6px 8px;color:var(--muted);">GCash (not in drawer)</td><td style="padding:6px 8px;text-align:right;color:var(--muted);">\u20b1'+fmt(gcashRev+ackGcashDP)+'</td></tr>';
+  if(bankToBank) html += '<tr><td style="padding:6px 8px;color:var(--muted);">\ud83c\udfe6 Bank to Bank (between accounts, not in drawer)</td><td style="padding:6px 8px;text-align:right;color:var(--muted);">\u20b1'+fmt(bankToBank)+'</td></tr>';
   html += '</table>';
 
   if(todayAcks.length){
@@ -3431,8 +3435,9 @@ async function genEOD(){
   var gcashRev   = txns.reduce(function(s,t){ return s+mopAmt(t,'GCash'); },0);
 
   // Fund transfers
-  var cashToBank = fts.filter(function(f){ return String(f.type||'').includes('Cash to Bank'); }).reduce(function(s,f){ return s+(+f.amt||0); },0);
+  var cashToBank = fts.filter(function(f){ return /^cash to bank/i.test(String(f.type||'').trim()); }).reduce(function(s,f){ return s+(+f.amt||0); },0);
   var gcashBank  = fts.filter(function(f){ return String(f.type||'').includes('GCash to Bank'); }).reduce(function(s,f){ return s+(+f.amt||0); },0);
+  var bankToBank = fts.filter(function(f){ return /bank to bank/i.test(String(f.type||'')); }).reduce(function(s,f){ return s+(+f.amt||0); },0);
   var refunds    = fts.filter(function(f){ return String(f.type||'').includes('Refund'); }).reduce(function(s,f){ return s+(+f.amt||0); },0);
 
   // Acknowledgement downpayments
@@ -3464,7 +3469,7 @@ async function genEOD(){
     notes:         notes,
     openingCash:   opening,
     cashFromSales: cashRev, ackCashDP: ackCashDP, ackGcashDP: ackGcashDP,
-    gcashCollected:gcashRev, cashToBank: cashToBank, gcashToBank: gcashBank,
+    gcashCollected:gcashRev, cashToBank: cashToBank, gcashToBank: gcashBank, bankToBank: bankToBank,
     refunds: refunds, closingCash: expectedCashVal,
     ackCount: todayAcks.length, fundTransfers: fts, txnCount: txns.length
   };
@@ -3512,6 +3517,7 @@ async function genEOD(){
         expectedCash:  expectedCashVal,
         cashOnHand:    cashHand,
         variance:      variance,
+        bankToBank:    bankToBank,
         fundTransfers: fts,
         expenses:      todayExp,
         notes:         notes
@@ -5277,7 +5283,7 @@ function printCashflowReport(){
   const txns          = Array.isArray(d.txns) ? d.txns : [];
   const refunds       = fundTransfers.filter(f=>f.type&&f.type.toLowerCase().includes('refund'));
   const gcashToBk     = fundTransfers.filter(f=>f.type&&f.type.toLowerCase().includes('gcash to bank'));
-  const cashToBk      = fundTransfers.filter(f=>f.type&&f.type.toLowerCase().includes('cash to bank'));
+  const cashToBk      = fundTransfers.filter(f=>f.type&&/^cash to bank/i.test(String(f.type).trim()));
   const totalRefunds  = refunds.reduce((s,f)=>s+(+f.amt||0),0);
   const totalGCashTx  = gcashToBk.reduce((s,f)=>s+(+f.amt||0),0);
   const totalCashDep  = cashToBk.reduce((s,f)=>s+(+f.amt||0),0);
@@ -6082,7 +6088,7 @@ function openNewAck(isConfirmMode){
     '<div class="field mb16">'+
       '<label>Mode of Payment</label>'+
       '<select id="ma-mop" class="sinput" style="width:100%;">'+
-        '<option>GCash</option><option>BPI</option><option>Cash</option><option>Maya</option>'+
+        '<option>GCash</option><option>BPI</option><option>Cash</option><option>Maya</option><option>MariBank</option>'+
       '</select>'+
     '</div>'+
     '<div class="fe">'+
@@ -9366,7 +9372,7 @@ function openPrintCenter(){
     {id:'pc-sales',         label:'Sales Report',            desc:'All invoices, services and totals',                cat:'financial', checked:true },
     {id:'pc-expenses',      label:'Expenses Report',          desc:'All recorded expenses',                            cat:'financial', checked:true },
     {id:'pc-cashflow',      label:'Cashflow Summary',         desc:'Revenue, expenses, net income',                    cat:'financial', checked:true },
-    {id:'pc-mop',           label:'Payment Method Detail',    desc:'Cash, GCash, Maya, BPI breakdown',                 cat:'financial', checked:true },
+    {id:'pc-mop',           label:'Payment Method Detail',    desc:'Cash, GCash, Maya, BPI, MariBank breakdown',                 cat:'financial', checked:true },
     {id:'pc-packages',      label:'Package Performance',      desc:'Revenue and sessions per package',                 cat:'packages',  checked:true },
     {id:'pc-pkg-chart',     label:'Package Bar Chart',        desc:'Visual revenue comparison',                        cat:'packages',  checked:false},
     {id:'pc-bookings',      label:'Bookings Report',          desc:'All bookings with time slots and status',           cat:'bookings',  checked:true },
@@ -9985,13 +9991,13 @@ function renderFinancialReport(txns, allExp, allFT, eods, label, acks, prefixes)
   document.getElementById('fin-chart-rev-exp').innerHTML = revExpHtml;
 
   // MOP breakdown
-  const mops = ['Cash','GCash','Maya','BPI','Mixed'];
+  const mops = ['Cash','GCash','Maya','BPI','MariBank','Mixed'];
   const mopData = mops.map(m=>({
     label:m,
     val:txns.reduce((s,t)=>s+mopAmt(t,m),0)
   })).filter(m=>m.val>0).sort((a,b)=>b.val-a.val);
   const mopMax = mopData[0]?.val||1;
-  const colors = {'Cash':'var(--teal)','GCash':'var(--gold)','Maya':'#5b63d9','BPI':'#c0544a','Mixed':'var(--muted)'};
+  const colors = {'Cash':'var(--teal)','GCash':'var(--gold)','Maya':'#5b63d9','BPI':'#c0544a','MariBank':'#e05a2b','Mixed':'var(--muted)'};
   let mopHtml = '<div class="ct" style="margin-bottom:10px;font-size:11px;">Payment Method Split</div>';
   mopData.forEach(m=>{
     mopHtml += '<div class="chart-bar-row">'+
@@ -10791,7 +10797,7 @@ function renderOperationsReport(txns, eods, allFT, gifts, label){
   // Cash management
   const totalCash    = txns.reduce((s,t)=>s+mopAmt(t,'Cash'),0);
   const totalGcash   = txns.reduce((s,t)=>s+mopAmt(t,'GCash'),0);
-  const cashDeposited= allFT.filter(f=>f.type&&f.type.toLowerCase().includes('cash to bank')).reduce((s,f)=>s+(+f.amt||0),0);
+  const cashDeposited= allFT.filter(f=>f.type&&/^cash to bank/i.test(String(f.type).trim())).reduce((s,f)=>s+(+f.amt||0),0);
   const gcashToBank  = allFT.filter(f=>f.type&&f.type.toLowerCase().includes('gcash to bank')).reduce((s,f)=>s+(+f.amt||0),0);
   const refunds      = allFT.filter(f=>f.type&&f.type.toLowerCase().includes('refund')).reduce((s,f)=>s+(+f.amt||0),0);
 
@@ -10912,6 +10918,7 @@ function _generateMonthlyReport(){
   const totalGcash = txns.reduce((s,t)=>s+mopAmt(t,'GCash'),0);
   const totalBPI   = txns.reduce((s,t)=>s+mopAmt(t,'BPI'),0);
   const totalMaya  = txns.reduce((s,t)=>s+mopAmt(t,'Maya'),0);
+  const totalMariBank = txns.reduce((s,t)=>s+mopAmt(t,'MariBank'),0);
   const totalMixed = txns.reduce((s,t)=>s+mopAmt(t,'Mixed'),0);
 
   // All expenses — use direct Expenses sheet first, fallback to EOD embedded
@@ -10945,7 +10952,7 @@ function _generateMonthlyReport(){
   const totalRefunds          = allRefunds.reduce((s,f)=>s+(+f.amt||0),0);
   const allGCashTransfers     = allFundTransfers.filter(f=>f.type&&f.type.toLowerCase().includes('gcash to bank'));
   const totalGCashTransferred = allGCashTransfers.reduce((s,f)=>s+(+f.amt||0),0);
-  const allCashToBank         = allFundTransfers.filter(f=>f.type&&f.type.toLowerCase().includes('cash to bank'));
+  const allCashToBank         = allFundTransfers.filter(f=>f.type&&/^cash to bank/i.test(String(f.type).trim()));
   const totalCashDeposited    = allCashToBank.reduce((s,f)=>s+(+f.amt||0),0);
   const allB2B                = b2bRows_(allFundTransfers);
   const totalB2B              = allB2B.reduce((s,f)=>s+f.amt,0);
@@ -11035,7 +11042,7 @@ function _generateMonthlyReport(){
     <div class="card">
       <div class="ct">Payment Breakdown</div>
       <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;">
-        ${[['Cash',totalCash],['GCash',totalGcash],['BPI',totalBPI],['Maya',totalMaya],['Mixed (not itemised)',totalMixed]]
+        ${[['Cash',totalCash],['GCash',totalGcash],['BPI',totalBPI],['Maya',totalMaya],['MariBank',totalMariBank],['Mixed (not itemised)',totalMixed]]
           .map(function(pair){return '<div class="il"><span class="tm">'+pair[0]+'</span><span style="font-weight:500;">&#8369;'+fmt(pair[1])+'</span></div>';}).join('')}
       </div>
     </div>
@@ -11477,7 +11484,7 @@ function openQuickBook(){
           '<div class="field" style="margin:0;"><label style="font-size:11px;font-weight:600;color:var(--slate);">Downpayment (₱)</label>'+
           '<input type="number" id="qb-dp" class="sinput" value="0" min="0" style="width:100%;"></div>'+
           '<div class="field" style="margin:0;"><label style="font-size:11px;font-weight:600;color:var(--slate);">Payment Method</label>'+
-          '<select id="qb-mop" class="sinput" style="width:100%;"><option>Cash</option><option>GCash</option><option>Maya</option><option>BPI</option><option>Card</option></select></div>'+
+          '<select id="qb-mop" class="sinput" style="width:100%;"><option>Cash</option><option>GCash</option><option>Maya</option><option>BPI</option><option>MariBank</option><option>Card</option></select></div>'+
         '</div>'+
       '</div>'+
     '</div>'+
