@@ -1821,6 +1821,7 @@ tr:hover td { background:var(--light); }
               <option value="GCash to Bank">GCash to Bank Transfer</option>
               <option value="Bank to Cash">Bank to Cash Withdrawal</option>
               <option value="Bank to GCash">Bank to GCash Load</option>
+              <option value="Bank to Bank">Bank to Bank Transfer</option>
             </optgroup>
             <optgroup label="Client Refunds">
               <option value="Refund Cash">Refund via Cash (to client)</option>
@@ -1830,6 +1831,16 @@ tr:hover td { background:var(--light); }
           </select>
         </div>
         <div id="ft-page-hint" style="font-size:11px;color:var(--muted);margin-bottom:12px;padding:8px 10px;background:var(--light);border-radius:6px;"></div>
+        <div class="frow c2" id="ft-page-banks" style="display:none;">
+          <div class="field mb12">
+            <label>From bank / account</label>
+            <input type="text" id="ft-page-bfrom" class="sinput" placeholder="e.g. BPI savings">
+          </div>
+          <div class="field mb12">
+            <label>To bank / account</label>
+            <input type="text" id="ft-page-bto" class="sinput" placeholder="e.g. BDO checking">
+          </div>
+        </div>
         <div class="frow c2">
           <div class="field mb12">
             <label>Amount (Ph) *</label>
@@ -1907,6 +1918,7 @@ tr:hover td { background:var(--light); }
           <select id="ft-type" class="sinput">
             <option value="GCash to Bank">GCash → Bank Transfer</option>
             <option value="Cash to Bank">Cash → Bank Deposit</option>
+            <option value="Bank to Bank">Bank → Bank Transfer</option>
             <option value="Refund to GCash">Refund → GCash (Client)</option>
             <option value="Refund to Bank">Refund → Bank (Client)</option>
             <option value="Refund Cash">Refund → Cash (Client)</option>
@@ -7683,6 +7695,7 @@ var FT_TYPE_HINTS = {
   'GCash to Bank': 'GCash balance moved to the bank account. Put the GCash reference number in Reference.',
   'Bank to Cash':  'Cash withdrawn from the bank for the drawer (change fund, petty cash).',
   'Bank to GCash': 'Bank money loaded to GCash. Put the transfer reference in Reference.',
+  'Bank to Bank':  'Money moved between two bank accounts (e.g. BPI to BDO). Fill in both accounts and put the transfer reference in Reference.',
   'Refund Cash':   'Money returned to a client in cash. Put the client name in Reference and the reason in Notes.',
   'Refund GCash':  'Money returned to a client by GCash. Put the client name in Reference and the GCash ref in Notes.',
   'Refund Bank':   'Money returned to a client by bank transfer. Put the client name in Reference and the bank ref in Notes.'
@@ -7691,6 +7704,8 @@ function renderFTTypeHint(){
   var type = document.getElementById('ft-page-type')?.value||'';
   var hint = document.getElementById('ft-page-hint');
   if(hint){ hint.textContent = FT_TYPE_HINTS[type]||''; }
+  var banks = document.getElementById('ft-page-banks');
+  if(banks) banks.style.display = type === 'Bank to Bank' ? '' : 'none';
 }
 
 function saveFundTransfer(){
@@ -7702,6 +7717,12 @@ function saveFundTransfer(){
 
   if(!type){ notify('Select a transfer type','error'); return; }
   if(!amt)  { notify('Enter an amount','error'); return; }
+  if(type === 'Bank to Bank'){
+    var bFrom = (document.getElementById('ft-page-bfrom')?.value||'').trim();
+    var bTo   = (document.getElementById('ft-page-bto')?.value||'').trim();
+    if(!bFrom || !bTo){ notify('Enter both bank accounts','error'); return; }
+    notes = bFrom+' → '+bTo + (notes ? ' · '+notes : '');
+  }
 
   var isRefund   = type.toLowerCase().includes('refund');
   var category   = isRefund ? 'Refund' : 'Internal';
@@ -7715,7 +7736,7 @@ function saveFundTransfer(){
   notify(type+' logged: Ph'+fmt(amt),'success');
 
   var clear = function(id){ var e=document.getElementById(id); if(e) e.value=''; };
-  clear('ft-page-amt'); clear('ft-page-ref'); clear('ft-page-notes');
+  clear('ft-page-amt'); clear('ft-page-ref'); clear('ft-page-notes'); clear('ft-page-bfrom'); clear('ft-page-bto');
   renderFundTransfersPage();
 }
 
